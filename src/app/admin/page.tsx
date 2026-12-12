@@ -42,6 +42,7 @@ export default function AdminDashboard() {
   const [pImage, setPImage] = useState("");
   const [pDescription, setPDescription] = useState("");
   const [isSavingProduct, setIsSavingProduct] = useState(false);
+  const [isUploadingProductImage, setIsUploadingProductImage] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Coupon Modal State
@@ -61,6 +62,7 @@ export default function AdminDashboard() {
   const [bCategoryTarget, setBCategoryTarget] = useState("Necklaces");
   const [bImageUrl, setBImageUrl] = useState("");
   const [isSavingBanner, setIsSavingBanner] = useState(false);
+  const [isUploadingBannerImage, setIsUploadingBannerImage] = useState(false);
   const bannerFileInputRef = useRef<HTMLInputElement>(null);
 
   // Tracking AWB State
@@ -180,25 +182,50 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // 3. Upload Images to Supabase Storage (product-images bucket)
+  const uploadToSupabaseStorage = async (file: File, folder: "products" | "banners") => {
+    const fileExt = file.name.split(".").pop() || "jpg";
+    const fileName = `${folder}-${Date.now()}-${Math.random().toString(36).substring(2)}.${fileExt}`;
+    const filePath = `${folder}/${fileName}`;
+
+    const { error } = await supabase.storage
+      .from("product-images")
+      .upload(filePath, file, { cacheControl: "3600", upsert: false });
+
+    if (error) {
+      alert("Image upload failed: " + error.message);
+      return null;
+    }
+
+    const { data } = supabase.storage.from("product-images").getPublicUrl(filePath);
+    return data.publicUrl;
+  };
+
+  const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        if (reader.result) setPImage(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+
+    setIsUploadingProductImage(true);
+    try {
+      const url = await uploadToSupabaseStorage(file, "products");
+      if (url) setPImage(url);
+    } finally {
+      setIsUploadingProductImage(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };
 
-  const handleBannerImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleBannerImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        if (reader.result) setBImageUrl(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+
+    setIsUploadingBannerImage(true);
+    try {
+      const url = await uploadToSupabaseStorage(file, "banners");
+      if (url) setBImageUrl(url);
+    } finally {
+      setIsUploadingBannerImage(false);
+      if (bannerFileInputRef.current) bannerFileInputRef.current.value = "";
     }
   };
 
@@ -408,7 +435,7 @@ export default function AdminDashboard() {
       tag: bTag.trim(),
       category_target: bCategoryTarget,
       image_url: bImageUrl.trim(),
-      is_active: true
+      is_active: true,
     };
 
     try {
@@ -459,8 +486,10 @@ export default function AdminDashboard() {
   const avgOrderValue = orders.length > 0 ? Math.round(totalSales / orders.length) : 0;
 
   // Out of Stock & Low Stock Count
-  const outOfStockProducts = products.filter(p => p.in_stock === false || p.is_in_stock === false || Number(p.stock) === 0);
-  const lowStockProducts = products.filter(p => {
+  const outOfStockProducts = products.filter(
+    (p) => p.in_stock === false || p.is_in_stock === false || Number(p.stock) === 0
+  );
+  const lowStockProducts = products.filter((p) => {
     const isOut = p.in_stock === false || p.is_in_stock === false || Number(p.stock) === 0;
     return !isOut && Number(p.stock || 10) <= 2;
   });
@@ -625,7 +654,6 @@ export default function AdminDashboard() {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-8 pt-6 space-y-6">
-        
         {/* Low Stock & Out of Stock Alert Banner */}
         {(outOfStockProducts.length > 0 || lowStockProducts.length > 0) && (
           <div className="bg-gradient-to-r from-amber-500 to-rose-600 text-white p-4 sm:p-5 rounded-3xl shadow-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -740,7 +768,16 @@ export default function AdminDashboard() {
           <div className="mt-8 space-y-6">
             <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
               <div className="flex items-center gap-2 overflow-x-auto pb-2 md:pb-0 scrollbar-none">
-                {["All", "Pending", "Processing", "Shipped", "Delivered", "Cancelled", "Return Requested"].map((st) => (
+                {[
+                  "All",
+                  "Order Placed",
+                  "Packed & Ready",
+                  "Shipped / In Transit",
+                  "Out for Delivery",
+                  "Delivered",
+                  "Cancelled",
+                  "Return Requested",
+                ].map((st) => (
                   <button
                     key={st}
                     onClick={() => setOrderFilter(st)}
@@ -798,13 +835,15 @@ export default function AdminDashboard() {
 
                       <div className="text-sm font-semibold text-gray-900">
                         {order.customer_name || "Customer"} ·{" "}
-                        <span className="text-gray-600 font-normal">{order.phone || order.customer_phone || "No phone"}</span>
+                        <span className="text-gray-600 font-normal">
+                          {order.phone || order.customer_phone || "No phone"}
+                        </span>
                       </div>
 
                       <div className="text-xs text-gray-500 leading-relaxed max-w-2xl">
-                        {order.address 
-                          ? `${order.address}${order.city ? `, ${order.city}` : ""}${order.pincode ? ` - ${order.pincode}` : ""}` 
-                          : (order.shipping_address || "No address provided")}
+                        {order.address
+                          ? `${order.address}${order.city ? `, ${order.city}` : ""}${order.pincode ? ` - ${order.pincode}` : ""}`
+                          : order.shipping_address || "No address provided"}
                       </div>
 
                       {order.cancellation_reason && (
@@ -863,13 +902,14 @@ export default function AdminDashboard() {
                       </div>
 
                       <select
-                        value={order.status || "Pending"}
+                        value={order.status || "Order Placed"}
                         onChange={(e) => updateOrderStatus(order.id, e.target.value)}
                         className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-gray-300 bg-gray-50 hover:bg-white transition focus:outline-none focus:ring-2 focus:ring-black cursor-pointer"
                       >
-                        <option value="Pending">Order Placed (Pending)</option>
-                        <option value="Processing">Processing</option>
-                        <option value="Shipped">Shipped</option>
+                        <option value="Order Placed">Order Placed</option>
+                        <option value="Packed & Ready">Packed & Ready</option>
+                        <option value="Shipped / In Transit">Shipped / In Transit</option>
+                        <option value="Out for Delivery">Out for Delivery</option>
                         <option value="Delivered">Delivered</option>
                         <option value="Cancelled">Cancelled</option>
                         <option value="Return Requested">Return Requested</option>
@@ -889,7 +929,7 @@ export default function AdminDashboard() {
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
               <div>
                 <h2 className="text-lg font-bold text-gray-900">Products Catalog</h2>
-                <p className="text-xs text-gray-500">Live Inventory control & direct mobile camera upload</p>
+                <p className="text-xs text-gray-500">Live Inventory control & direct cloud image upload</p>
               </div>
               <button
                 onClick={() => handleOpenProductModal()}
@@ -907,7 +947,10 @@ export default function AdminDashboard() {
                   (p.stock !== undefined && p.stock !== null && Number(p.stock) > 0);
 
                 return (
-                  <div key={p.id} className="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm flex flex-col justify-between">
+                  <div
+                    key={p.id}
+                    className="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm flex flex-col justify-between"
+                  >
                     <div>
                       <div className="w-full h-48 bg-gray-100 rounded-xl overflow-hidden mb-3 relative group">
                         <img
@@ -937,7 +980,7 @@ export default function AdminDashboard() {
 
                       <div className="mt-3 flex items-center justify-between bg-gray-50 px-3 py-2 rounded-xl border border-gray-100">
                         <span className="text-xs text-gray-600 font-medium">
-                          Stock: {isCurrentlyIn ? (p.stock || 10) : 0}
+                          Stock: {isCurrentlyIn ? p.stock || 10 : 0}
                         </span>
                         <button
                           type="button"
@@ -997,17 +1040,24 @@ export default function AdminDashboard() {
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
                 {coupons.map((c) => (
-                  <div key={c.id} className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm flex flex-col justify-between">
+                  <div
+                    key={c.id}
+                    className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm flex flex-col justify-between"
+                  >
                     <div>
                       <div className="flex items-center justify-between">
                         <span className="font-mono text-base font-bold bg-amber-50 text-amber-800 border border-amber-200 px-3 py-1 rounded-lg">
                           {c.code}
                         </span>
-                        <span className="text-xs text-emerald-600 font-semibold bg-emerald-50 px-2 py-0.5 rounded-md">Active</span>
+                        <span className="text-xs text-emerald-600 font-semibold bg-emerald-50 px-2 py-0.5 rounded-md">
+                          Active
+                        </span>
                       </div>
 
                       <p className="text-base font-bold text-gray-900 mt-3">
-                        {c.discount_percent ? `${c.discount_percent}% OFF` : `₹${c.discount_amount || c.discount || c.discount_value} Flat OFF`}
+                        {c.discount_percent
+                          ? `${c.discount_percent}% OFF`
+                          : `₹${c.discount_amount || c.discount || c.discount_value} Flat OFF`}
                       </p>
 
                       {c.min_order_amount > 0 && (
@@ -1054,10 +1104,15 @@ export default function AdminDashboard() {
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {banners.map((b) => (
-                  <div key={b.id} className="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm flex items-center gap-4">
+                  <div
+                    key={b.id}
+                    className="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm flex items-center gap-4"
+                  >
                     <img src={b.image_url} alt={b.title} className="w-24 h-24 rounded-xl object-cover border" />
                     <div className="flex-1 min-w-0">
-                      <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">{b.tag}</span>
+                      <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded">
+                        {b.tag}
+                      </span>
                       <h4 className="font-bold text-sm text-gray-900 truncate mt-1">{b.title}</h4>
                       <p className="text-xs font-semibold text-[#a07e56]">{b.subtitle}</p>
                       <p className="text-[11px] text-gray-500 truncate">Target: {b.category_target}</p>
@@ -1099,7 +1154,9 @@ export default function AdminDashboard() {
 
               <div className="bg-gray-50 p-3.5 rounded-2xl border border-gray-200">
                 <label className="block font-semibold text-gray-800 mb-1">Product Photo</label>
-                <p className="text-[11px] text-gray-500 mb-2">Capture with phone camera, select from gallery, or paste URL</p>
+                <p className="text-[11px] text-gray-500 mb-2">
+                  Upload directly to Supabase Storage or paste an image URL
+                </p>
 
                 <div className="flex items-center gap-3">
                   <input
@@ -1111,10 +1168,11 @@ export default function AdminDashboard() {
                   />
                   <button
                     type="button"
+                    disabled={isUploadingProductImage}
                     onClick={() => fileInputRef.current?.click()}
-                    className="px-4 py-2 bg-white border border-gray-300 rounded-xl font-semibold text-xs shadow-sm hover:bg-gray-100 flex items-center gap-1.5 cursor-pointer"
+                    className="px-4 py-2 bg-white border border-gray-300 rounded-xl font-semibold text-xs shadow-sm hover:bg-gray-100 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
-                    📷 Camera / Upload
+                    {isUploadingProductImage ? "Uploading..." : "📷 Camera / Upload"}
                   </button>
 
                   {pImage && (
@@ -1213,7 +1271,7 @@ export default function AdminDashboard() {
                 </button>
                 <button
                   type="submit"
-                  disabled={isSavingProduct}
+                  disabled={isSavingProduct || isUploadingProductImage}
                   className="px-5 py-2.5 font-semibold bg-black text-white rounded-xl shadow hover:bg-gray-800 disabled:opacity-50 cursor-pointer"
                 >
                   {isSavingProduct ? "Saving..." : "Save Product"}
@@ -1256,7 +1314,9 @@ export default function AdminDashboard() {
                   type="button"
                   onClick={() => setCType("percent")}
                   className={`py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                    cType === "percent" ? "bg-black text-white border-black" : "bg-gray-100 text-gray-700 border-gray-200"
+                    cType === "percent"
+                      ? "bg-black text-white border-black"
+                      : "bg-gray-100 text-gray-700 border-gray-200"
                   }`}
                 >
                   Percentage (%)
@@ -1265,7 +1325,9 @@ export default function AdminDashboard() {
                   type="button"
                   onClick={() => setCType("flat")}
                   className={`py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                    cType === "flat" ? "bg-black text-white border-black" : "bg-gray-100 text-gray-700 border-gray-200"
+                    cType === "flat"
+                      ? "bg-black text-white border-black"
+                      : "bg-gray-100 text-gray-700 border-gray-200"
                   }`}
                 >
                   Flat Amount (₹)
@@ -1399,10 +1461,11 @@ export default function AdminDashboard() {
                   />
                   <button
                     type="button"
+                    disabled={isUploadingBannerImage}
                     onClick={() => bannerFileInputRef.current?.click()}
-                    className="px-4 py-2 bg-white border border-gray-300 rounded-xl font-semibold text-xs shadow-sm hover:bg-gray-100 cursor-pointer text-black"
+                    className="px-4 py-2 bg-white border border-gray-300 rounded-xl font-semibold text-xs shadow-sm hover:bg-gray-100 cursor-pointer text-black disabled:opacity-50"
                   >
-                    📷 Select Image File
+                    {isUploadingBannerImage ? "Uploading..." : "📷 Select Image File"}
                   </button>
                   {bImageUrl && (
                     <div className="relative w-12 h-12 rounded-lg overflow-hidden border border-gray-300">
@@ -1431,7 +1494,7 @@ export default function AdminDashboard() {
                 </button>
                 <button
                   type="submit"
-                  disabled={isSavingBanner}
+                  disabled={isSavingBanner || isUploadingBannerImage}
                   className="px-5 py-2.5 font-semibold bg-black text-white rounded-xl shadow hover:bg-gray-800 disabled:opacity-50 cursor-pointer"
                 >
                   {isSavingBanner ? "Saving..." : "Publish Banner"}

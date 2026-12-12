@@ -1,6 +1,11 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
-const supabaseUrl = 'https://sdnimomiabxddwkcadyt.supabase.co';
-const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNkbmltb21pYWJ4ZGR3a2NhZHl0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc0ODYzMzgsImV4cCI6MjEwMzA2MjMzOH0.RTjXtKPiqv3utS0RZL0mFlrUss1LPIoGKpXR1d-ov5A';
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+const globalForSupabase = globalThis as unknown as { supabase: SupabaseClient };
+
+export const supabase =
+  globalForSupabase.supabase || createClient(supabaseUrl, supabaseAnonKey);
+
+if (process.env.NODE_ENV !== 'production') globalForSupabase.supabase = supabase;
