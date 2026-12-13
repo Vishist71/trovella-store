@@ -11,6 +11,7 @@ import {
   MapPin,
   X,
   Sparkles,
+  Award,
 } from "lucide-react";
 
 interface FooterProps {
@@ -72,43 +73,85 @@ export default function Footer({ onSelectCategory }: FooterProps) {
 
   return (
     <>
-      <footer className="bg-[#050507] border-t border-white/10 text-gray-300 mt-20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10">
+      <footer className="bg-[#161210] border-t border-[#2E2621] text-[#D8CFC4] mt-16 sm:mt-20">
+        {/* Brand Promise Banner */}
+        <div className="border-b border-white/10 bg-[#1F1916]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-[#C69C53]/15 border border-[#C69C53]/30 flex items-center justify-center shrink-0">
+                <Award className="w-4 h-4 text-[#C69C53]" />
+              </div>
+              <div>
+                <p className="text-xs font-bold text-[#FAF7F2]">18K Gold Plated</p>
+                <p className="text-[11px] text-[#A89E92]">316L Surgical Steel</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-[#C69C53]/15 border border-[#C69C53]/30 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-4 h-4 text-[#C69C53]" />
+              </div>
+              <div>
+                <p className="text-xs font-bold text-[#FAF7F2]">Razorpay Secured</p>
+                <p className="text-[11px] text-[#A89E92]">256-Bit Encrypted</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-[#C69C53]/15 border border-[#C69C53]/30 flex items-center justify-center shrink-0">
+                <Truck className="w-4 h-4 text-[#C69C53]" />
+              </div>
+              <div>
+                <p className="text-xs font-bold text-[#FAF7F2]">24h Dispatch</p>
+                <p className="text-[11px] text-[#A89E92]">Insured Pan-India</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-[#C69C53]/15 border border-[#C69C53]/30 flex items-center justify-center shrink-0">
+                <RefreshCw className="w-4 h-4 text-[#C69C53]" />
+              </div>
+              <div>
+                <p className="text-xs font-bold text-[#FAF7F2]">7-Day Exchange</p>
+                <p className="text-[11px] text-[#A89E92]">Easy Door Pickup</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 sm:gap-10">
             {/* Brand Column */}
             <div className="space-y-4">
               <Link
                 href="/"
-                className="font-serif text-2xl tracking-[0.3em] font-extrabold uppercase text-white inline-block"
+                className="font-serif text-2xl tracking-[0.26em] font-bold uppercase text-[#FAF7F2] inline-block"
               >
-                TROVELLA<span className="text-[#C5A880]">.</span>
+                TROVELLA<span className="text-[#C69C53]">.</span>
               </Link>
-              <p className="text-xs text-gray-400 leading-relaxed max-w-xs">
-                Everyday fine jewellery crafted in 316L surgical stainless steel
-                with 18K gold plating. 100% waterproof, hypoallergenic, and
-                built for timeless shine.
+              <p className="text-xs text-[#B5ABA0] leading-relaxed max-w-xs">
+                Everyday fine jewellery crafted in 316L hypoallergenic surgical
+                stainless steel with thick 18K gold plating. Waterproof,
+                anti-tarnish, and built for timeless everyday radiance.
               </p>
-              <div className="flex items-center gap-2 text-[11px] text-[#C5A880] font-semibold">
-                <Sparkles className="w-3.5 h-3.5" />
+              <div className="inline-flex items-center gap-2 text-[11px] text-[#E7D6B7] font-semibold bg-white/5 px-3 py-1.5 rounded-full border border-white/10">
+                <Sparkles className="w-3.5 h-3.5 text-[#C69C53]" />
                 <span>Designed in India • Shipping Worldwide</span>
               </div>
             </div>
 
             {/* Collections */}
-            <div className="space-y-4">
-              <h4 className="text-xs font-extrabold uppercase tracking-[0.2em] text-white">
+            <div className="space-y-3">
+              <h4 className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#FAF7F2]">
                 Collections
               </h4>
-              <ul className="space-y-2.5 text-xs text-gray-400">
+              <ul className="space-y-1 text-xs text-[#B5ABA0]">
                 {["All", "Necklaces", "Rings", "Bracelets", "Earrings"].map(
                   (cat) => (
                     <li key={cat}>
                       <button
                         type="button"
                         onClick={() => handleCategoryClick(cat)}
-                        className="hover:text-[#C5A880] transition cursor-pointer"
+                        className="min-h-[44px] sm:min-h-[36px] inline-flex items-center hover:text-[#C69C53] transition cursor-pointer"
                       >
-                        {cat === "All" ? "All Jewels" : cat}
+                        {cat === "All" ? "All Fine Jewels" : cat}
                       </button>
                     </li>
                   )
@@ -117,16 +160,16 @@ export default function Footer({ onSelectCategory }: FooterProps) {
             </div>
 
             {/* Customer Care & Policies */}
-            <div className="space-y-4">
-              <h4 className="text-xs font-extrabold uppercase tracking-[0.2em] text-white">
+            <div className="space-y-3">
+              <h4 className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#FAF7F2]">
                 Customer Care
               </h4>
-              <ul className="space-y-2.5 text-xs text-gray-400">
+              <ul className="space-y-1 text-xs text-[#B5ABA0]">
                 <li>
                   <button
                     type="button"
                     onClick={() => setActivePolicy("shipping")}
-                    className="hover:text-[#C5A880] transition cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[36px] inline-flex items-center hover:text-[#C69C53] transition cursor-pointer"
                   >
                     Shipping & Delivery
                   </button>
@@ -135,7 +178,7 @@ export default function Footer({ onSelectCategory }: FooterProps) {
                   <button
                     type="button"
                     onClick={() => setActivePolicy("returns")}
-                    className="hover:text-[#C5A880] transition cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[36px] inline-flex items-center hover:text-[#C69C53] transition cursor-pointer"
                   >
                     7-Day Returns & Exchanges
                   </button>
@@ -144,7 +187,7 @@ export default function Footer({ onSelectCategory }: FooterProps) {
                   <button
                     type="button"
                     onClick={() => setActivePolicy("privacy")}
-                    className="hover:text-[#C5A880] transition cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[36px] inline-flex items-center hover:text-[#C69C53] transition cursor-pointer"
                   >
                     Privacy Policy
                   </button>
@@ -153,7 +196,7 @@ export default function Footer({ onSelectCategory }: FooterProps) {
                   <button
                     type="button"
                     onClick={() => setActivePolicy("terms")}
-                    className="hover:text-[#C5A880] transition cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[36px] inline-flex items-center hover:text-[#C69C53] transition cursor-pointer"
                   >
                     Terms & Conditions
                   </button>
@@ -162,28 +205,28 @@ export default function Footer({ onSelectCategory }: FooterProps) {
             </div>
 
             {/* Contact */}
-            <div className="space-y-4">
-              <h4 className="text-xs font-extrabold uppercase tracking-[0.2em] text-white">
-                Concierge
+            <div className="space-y-3">
+              <h4 className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#FAF7F2]">
+                Jewellery Concierge
               </h4>
-              <ul className="space-y-3 text-xs text-gray-400">
+              <ul className="space-y-2.5 text-xs text-[#B5ABA0]">
                 <li>
                   <a
                     href="https://wa.me/918707238011"
                     target="_blank"
                     rel="noreferrer"
-                    className="flex items-center gap-2.5 hover:text-[#C5A880] transition"
+                    className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-2.5 hover:text-[#C69C53] transition"
                   >
                     <MessageCircle className="w-4 h-4 text-[#25D366] shrink-0" />
                     <span>+91 87072 38011 (WhatsApp)</span>
                   </a>
                 </li>
-                <li className="flex items-center gap-2.5">
-                  <Mail className="w-4 h-4 text-[#C5A880] shrink-0" />
+                <li className="flex items-center gap-2.5 min-h-[32px]">
+                  <Mail className="w-4 h-4 text-[#C69C53] shrink-0" />
                   <span>support@trovella.in</span>
                 </li>
-                <li className="flex items-start gap-2.5">
-                  <MapPin className="w-4 h-4 text-[#C5A880] shrink-0 mt-0.5" />
+                <li className="flex items-start gap-2.5 min-h-[32px]">
+                  <MapPin className="w-4 h-4 text-[#C69C53] shrink-0 mt-0.5" />
                   <span>TROVELLA Fine Studio, India</span>
                 </li>
               </ul>
@@ -191,18 +234,18 @@ export default function Footer({ onSelectCategory }: FooterProps) {
           </div>
 
           {/* Bottom Strip */}
-          <div className="mt-12 pt-8 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-gray-500">
-            <p>© {new Date().getFullYear()} TROVELLA. All rights reserved.</p>
-            <div className="flex items-center gap-5 text-gray-400">
+          <div className="mt-10 pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-[#9A9085]">
+            <p>© {new Date().getFullYear()} TROVELLA Fine Jewellery. All rights reserved.</p>
+            <div className="flex flex-wrap items-center justify-center gap-5 text-[#B5ABA0]">
               <span className="flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#C5A880]" /> 100% Secure
+                <ShieldCheck className="w-3.5 h-3.5 text-[#C69C53]" /> 100% Secure
                 Payments
               </span>
               <span className="flex items-center gap-1.5">
-                <Truck className="w-3.5 h-3.5 text-[#C5A880]" /> Tracked Dispatch
+                <Truck className="w-3.5 h-3.5 text-[#C69C53]" /> Tracked Dispatch
               </span>
               <span className="flex items-center gap-1.5">
-                <RefreshCw className="w-3.5 h-3.5 text-[#C5A880]" /> 7-Day Exchange
+                <RefreshCw className="w-3.5 h-3.5 text-[#C69C53]" /> 7-Day Exchange
               </span>
             </div>
           </div>
@@ -213,25 +256,28 @@ export default function Footer({ onSelectCategory }: FooterProps) {
       {activePolicy && (
         <div
           onClick={() => setActivePolicy(null)}
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1C1815]/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn"
         >
           <div
+            role="dialog"
+            aria-modal="true"
             onClick={(e) => e.stopPropagation()}
-            className="bg-[#121218] text-white rounded-[2rem] max-w-lg w-full p-6 sm:p-8 border border-white/15 shadow-2xl space-y-4"
+            className="bg-[#FAF7F2] text-[#1C1815] rounded-3xl max-w-lg w-full p-6 sm:p-8 border border-[#E7DFD1] shadow-2xl space-y-5"
           >
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <h3 className="font-serif text-xl font-bold text-white">
+            <div className="flex items-center justify-between border-b border-[#E7DFD1] pb-4">
+              <h3 className="font-serif text-xl sm:text-2xl font-bold text-[#1C1815]">
                 {POLICY_CONTENT[activePolicy].title}
               </h3>
               <button
                 type="button"
+                aria-label="Close policy dialog"
                 onClick={() => setActivePolicy(null)}
-                className="p-2 rounded-full hover:bg-white/10 text-gray-400 hover:text-white transition cursor-pointer"
+                className="w-11 h-11 rounded-full hover:bg-[#F3EDE2] text-[#6B625A] hover:text-[#1C1815] flex items-center justify-center transition cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="space-y-3 text-xs text-gray-300 leading-relaxed">
+            <div className="space-y-3 text-sm text-[#4A423B] leading-relaxed">
               {POLICY_CONTENT[activePolicy].body.map((para, idx) => (
                 <p key={idx}>{para}</p>
               ))}
@@ -240,7 +286,7 @@ export default function Footer({ onSelectCategory }: FooterProps) {
               <button
                 type="button"
                 onClick={() => setActivePolicy(null)}
-                className="w-full py-3 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold uppercase tracking-wider transition cursor-pointer"
+                className="w-full min-h-[44px] py-3 rounded-xl bg-[#1C1815] hover:bg-[#6E1630] text-[#FAF7F2] text-xs font-bold uppercase tracking-[0.18em] transition cursor-pointer"
               >
                 Close
               </button>
