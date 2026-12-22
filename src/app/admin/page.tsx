@@ -43,6 +43,14 @@ import {
 // 🔐 Authorized Admin Emails List
 const ALLOWED_ADMIN_EMAILS = ["vishistagrahari379@gmail.com"];
 
+function isAuthorizedAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  const normalized = email.toLowerCase().trim();
+  return ALLOWED_ADMIN_EMAILS.some(
+    (adm) => adm.toLowerCase().trim() === normalized
+  );
+}
+
 const COURIER_PARTNERS = [
   "Delhivery",
   "Shiprocket",
@@ -485,24 +493,21 @@ export default function AdminDashboard() {
         if (!active) return;
         const user = sessionResult?.data?.session?.user;
 
-        if (user && user.email) {
-          setCurrentUserEmail(user.email);
-          const lowerEmail = user.email.toLowerCase().trim();
-          const isAuthorized = ALLOWED_ADMIN_EMAILS.some(
-            (adm) => adm.toLowerCase().trim() === lowerEmail
-          );
-
-          if (isAuthorized) {
+        if (user) {
+          if (isAuthorizedAdminEmail(user.email)) {
+            setCurrentUserEmail(user.email || null);
             setIsAdmin(true);
             setAuthChecking(false);
             await fetchData();
           } else {
+            await supabase.auth.signOut();
+            if (!active) return;
+            setCurrentUserEmail(null);
             setIsAdmin(false);
-            setLoginError(
-              `Access Denied: ${user.email} is not authorized as an Admin.`
-            );
+            setLoginError("Unauthorized admin account");
           }
         } else {
+          setCurrentUserEmail(null);
           setIsAdmin(false);
         }
       } catch (err) {
@@ -514,8 +519,33 @@ export default function AdminDashboard() {
     };
 
     void verifySession();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(async (_event, session) => {
+      if (!active) return;
+      const sessionUser = session?.user;
+      if (sessionUser) {
+        if (isAuthorizedAdminEmail(sessionUser.email)) {
+          setCurrentUserEmail(sessionUser.email || null);
+          setIsAdmin(true);
+          setLoginError("");
+        } else {
+          await supabase.auth.signOut();
+          if (!active) return;
+          setCurrentUserEmail(null);
+          setIsAdmin(false);
+          setLoginError("Unauthorized admin account");
+        }
+      } else {
+        setCurrentUserEmail(null);
+        setIsAdmin(false);
+      }
+    });
+
     return () => {
       active = false;
+      subscription.unsubscribe();
     };
   }, []);
 
@@ -525,12 +555,9 @@ export default function AdminDashboard() {
     setIsLoggingIn(true);
 
     const cleanEmail = emailInput.trim().toLowerCase();
-    const isAuthorized = ALLOWED_ADMIN_EMAILS.some(
-      (adm) => adm.toLowerCase().trim() === cleanEmail
-    );
 
-    if (!isAuthorized) {
-      setLoginError("This email is not authorized for Admin access.");
+    if (!isAuthorizedAdminEmail(cleanEmail)) {
+      setLoginError("Unauthorized admin account");
       setIsLoggingIn(false);
       return;
     }
@@ -544,6 +571,13 @@ export default function AdminDashboard() {
       if (error) {
         setLoginError(error.message || "Invalid Email or Password");
       } else if (data?.user) {
+        if (!isAuthorizedAdminEmail(data.user.email)) {
+          await supabase.auth.signOut();
+          setIsAdmin(false);
+          setCurrentUserEmail(null);
+          setLoginError("Unauthorized admin account");
+          return;
+        }
         setCurrentUserEmail(data.user.email || cleanEmail);
         setIsAdmin(true);
         await fetchData();
