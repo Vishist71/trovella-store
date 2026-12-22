@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useEffect, useMemo, useSyncExternalStore } from "react";
+import React, { useState, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import {
   ShoppingBag,
   Sparkles,
@@ -51,6 +51,10 @@ import {
   Tag,
   Gem,
   Ruler,
+  Home as HomeIcon,
+  Briefcase,
+  Edit3,
+  Mail,
 } from "lucide-react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
@@ -186,6 +190,164 @@ const CUSTOMER_CITY_STORIES = [
   },
 ];
 
+const DELIVERY_STORAGE_KEY = "trovella_delivery_location";
+
+type AddressLabel = "Home" | "Office" | "Other";
+
+interface SavedAddress {
+  id: string;
+  label: AddressLabel;
+  receiverName: string;
+  receiverPhone: string;
+  address: string;
+  city: string;
+  pincode: string;
+  isDefault: boolean;
+}
+
+function getAccountStorageKey(phone: string): string {
+  return `trovella_account_${phone}`;
+}
+
+function getAddressesStorageKey(phone: string): string {
+  return `trovella_addresses_${phone}`;
+}
+
+function isPlaceholderName(name?: string | null): boolean {
+  if (!name) return true;
+  const trimmed = name.trim();
+  if (!trimmed) return true;
+  if (/^user\s*\d{0,6}$/i.test(trimmed)) return true;
+  if (trimmed.toLowerCase() === "trovella member") return true;
+  return false;
+}
+
+function normalizeSavedAddresses(list: SavedAddress[]): SavedAddress[] {
+  if (list.length === 0) return [];
+  const hasDefault = list.some((a) => a.isDefault);
+  if (hasDefault) {
+    let foundFirst = false;
+    return list.map((a) => {
+      if (a.isDefault && !foundFirst) {
+        foundFirst = true;
+        return a;
+      }
+      return { ...a, isDefault: false };
+    });
+  }
+  return list.map((a, idx) => ({ ...a, isDefault: idx === 0 }));
+}
+
+function readSavedAddressesFromStorage(
+  phone: string,
+  legacyProfile?: any
+): SavedAddress[] {
+  if (!phone) return [];
+  try {
+    const raw = localStorage.getItem(getAddressesStorageKey(phone));
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return normalizeSavedAddresses(parsed);
+      }
+    }
+  } catch {}
+
+  if (legacyProfile?.address && legacyProfile?.city && legacyProfile?.pincode) {
+    const migrated: SavedAddress[] = [
+      {
+        id: `addr-${Date.now()}`,
+        label: "Home",
+        receiverName: !isPlaceholderName(legacyProfile.name)
+          ? legacyProfile.name
+          : "",
+        receiverPhone: phone,
+        address: String(legacyProfile.address),
+        city: String(legacyProfile.city),
+        pincode: String(legacyProfile.pincode),
+        isDefault: true,
+      },
+    ];
+    try {
+      localStorage.setItem(
+        getAddressesStorageKey(phone),
+        JSON.stringify(migrated)
+      );
+    } catch {}
+    return migrated;
+  }
+
+  return [];
+}
+
+const PINCODE_PREFIX_FALLBACK: Record<string, { city: string; state: string }> = {
+  "110": { city: "New Delhi", state: "Delhi" },
+  "122": { city: "Gurugram", state: "Haryana" },
+  "160": { city: "Chandigarh", state: "Chandigarh" },
+  "201": { city: "Noida", state: "Uttar Pradesh" },
+  "226": { city: "Lucknow", state: "Uttar Pradesh" },
+  "302": { city: "Jaipur", state: "Rajasthan" },
+  "380": { city: "Ahmedabad", state: "Gujarat" },
+  "395": { city: "Surat", state: "Gujarat" },
+  "400": { city: "Mumbai", state: "Maharashtra" },
+  "411": { city: "Pune", state: "Maharashtra" },
+  "440": { city: "Nagpur", state: "Maharashtra" },
+  "452": { city: "Indore", state: "Madhya Pradesh" },
+  "462": { city: "Bhopal", state: "Madhya Pradesh" },
+  "500": { city: "Hyderabad", state: "Telangana" },
+  "560": { city: "Bengaluru", state: "Karnataka" },
+  "600": { city: "Chennai", state: "Tamil Nadu" },
+  "641": { city: "Coimbatore", state: "Tamil Nadu" },
+  "682": { city: "Kochi", state: "Kerala" },
+  "700": { city: "Kolkata", state: "West Bengal" },
+  "751": { city: "Bhubaneswar", state: "Odisha" },
+  "781": { city: "Guwahati", state: "Assam" },
+  "800": { city: "Patna", state: "Bihar" },
+};
+
+const PINCODE_ZONE_FALLBACK: Record<string, { city: string; state: string }> = {
+  "1": { city: "Delhi NCR", state: "North India" },
+  "2": { city: "Lucknow", state: "Uttar Pradesh" },
+  "3": { city: "Ahmedabad", state: "Western India" },
+  "4": { city: "Mumbai", state: "Maharashtra" },
+  "5": { city: "Hyderabad", state: "South India" },
+  "6": { city: "Chennai", state: "South India" },
+  "7": { city: "Kolkata", state: "East India" },
+  "8": { city: "Patna", state: "Bihar" },
+};
+
+function getFallbackLocationForPincode(pin: string): { city: string; state: string } | null {
+  if (!/^[1-8]\d{5}$/.test(pin)) return null;
+  const prefix3 = pin.slice(0, 3);
+  if (PINCODE_PREFIX_FALLBACK[prefix3]) return PINCODE_PREFIX_FALLBACK[prefix3];
+  return PINCODE_ZONE_FALLBACK[pin[0]] || null;
+}
+
+function addBusinessDays(startDate: Date, businessDays: number): Date {
+  const result = new Date(startDate);
+  let added = 0;
+  while (added < businessDays) {
+    result.setDate(result.getDate() + 1);
+    if (result.getDay() !== 0) {
+      added += 1;
+    }
+  }
+  return result;
+}
+
+function getEstimatedDeliveryWindow(): string {
+  const now = new Date();
+  const minDate = addBusinessDays(now, 3);
+  const maxDate = addBusinessDays(now, 4);
+  const fmt = (d: Date) =>
+    d.toLocaleDateString("en-IN", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+    });
+  return `${fmt(minDate)} – ${fmt(maxDate)}`;
+}
+
 const EMPTY_CART: any[] = [];
 const EMPTY_WISHLIST: number[] = [];
 const emptySubscribe = () => () => {};
@@ -224,7 +386,17 @@ export default function Home() {
 
   // Phase 2 Buyer Tools States
   const [pincodeInput, setPincodeInput] = useState("");
-  const [pincodeResult, setPincodeResult] = useState<"idle" | "valid" | "invalid">("idle");
+  const [pincodeResult, setPincodeResult] = useState<"idle" | "loading" | "valid" | "invalid">("idle");
+  const [pincodeErrorMsg, setPincodeErrorMsg] = useState("");
+  const [deliveryLocation, setDeliveryLocation] = useState<{
+    pincode: string;
+    city: string;
+    state: string;
+  } | null>(null);
+  const [checkoutPincodeStatus, setCheckoutPincodeStatus] = useState<
+    "idle" | "loading" | "valid" | "invalid"
+  >("idle");
+  const latestPinLookupRef = useRef("");
   const [isSizeGuideOpen, setIsSizeGuideOpen] = useState(false);
   const [sizeGuideTab, setSizeGuideTab] = useState<"rings" | "bracelets">("rings");
   const [hasGiftNote, setHasGiftNote] = useState(false);
@@ -291,18 +463,52 @@ export default function Home() {
   // Customer Auth States
   const [customerUser, setCustomerUser] = useState<any>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [pendingCheckout, setPendingCheckout] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [profileTab, setProfileTab] = useState<"details" | "orders">("details");
   const [customerOrders, setCustomerOrders] = useState<any[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
 
-  const [authStep, setAuthStep] = useState<"phone" | "otp">("phone");
+  const [authStep, setAuthStep] = useState<"phone" | "otp" | "onboarding">("phone");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [generatedOtp, setGeneratedOtp] = useState("");
   const [enteredOtp, setEnteredOtp] = useState("");
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [otpError, setOtpError] = useState("");
+  const [pendingAuthPhone, setPendingAuthPhone] = useState("");
+  const [onboardingName, setOnboardingName] = useState("");
+  const [onboardingEmail, setOnboardingEmail] = useState("");
+  const [onboardingError, setOnboardingError] = useState("");
+
+  // Multi-Address Book States
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+  const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
+  const [isAddressFormOpen, setIsAddressFormOpen] = useState(false);
+  const [editingAddressId, setEditingAddressId] = useState<string | null>(null);
+  const [addressForm, setAddressForm] = useState<{
+    label: AddressLabel;
+    receiverName: string;
+    receiverPhone: string;
+    address: string;
+    city: string;
+    pincode: string;
+    isDefault: boolean;
+  }>({
+    label: "Home",
+    receiverName: "",
+    receiverPhone: "",
+    address: "",
+    city: "",
+    pincode: "",
+    isDefault: true,
+  });
+  const [addressFormError, setAddressFormError] = useState("");
+  const [profileNameInput, setProfileNameInput] = useState("");
+  const [profileEmail, setProfileEmail] = useState("");
+  const [isAddingCheckoutAddress, setIsAddingCheckoutAddress] = useState(false);
+  const [checkoutAddressLabel, setCheckoutAddressLabel] = useState<AddressLabel>("Home");
+  const [saveNewAddressToBook, setSaveNewAddressToBook] = useState(true);
 
   // Return / Cancel Modal States
   const [cancelModalOrderId, setCancelModalOrderId] = useState<any | null>(null);
@@ -320,20 +526,86 @@ export default function Home() {
   });
 
   useEffect(() => {
+    let savedUserData: any = null;
     const savedUser = localStorage.getItem("trovella_customer");
     if (savedUser) {
       try {
-        const parsed = JSON.parse(savedUser);
-        setCustomerUser(parsed);
-        setCustomer((prev) => ({
-          ...prev,
-          name: parsed.name || "",
-          phone: parsed.phone || "",
-          address: parsed.address || "",
-          city: parsed.city || "",
-          pincode: parsed.pincode || "",
-        }));
+        savedUserData = JSON.parse(savedUser);
+        if (savedUserData?.phone) {
+          const accountRaw = localStorage.getItem(
+            getAccountStorageKey(savedUserData.phone)
+          );
+          if (accountRaw) {
+            try {
+              const acct = JSON.parse(accountRaw);
+              savedUserData = { ...savedUserData, ...acct };
+            } catch {}
+          }
+          setCustomerUser(savedUserData);
+          setProfileNameInput(
+            isPlaceholderName(savedUserData.name) ? "" : savedUserData.name || ""
+          );
+          setProfileEmail(savedUserData.email || "");
+        }
       } catch {}
+    }
+
+    let initialAddresses: SavedAddress[] = [];
+    if (savedUserData?.phone) {
+      initialAddresses = readSavedAddressesFromStorage(
+        savedUserData.phone,
+        savedUserData
+      );
+      setSavedAddresses(initialAddresses);
+    }
+
+    const defaultAddr =
+      initialAddresses.find((a) => a.isDefault) || initialAddresses[0] || null;
+    if (defaultAddr) {
+      setSelectedAddressId(defaultAddr.id);
+    }
+
+    let savedDelivery: { pincode: string; city: string; state: string } | null = null;
+    const savedLocRaw = localStorage.getItem(DELIVERY_STORAGE_KEY);
+    if (savedLocRaw) {
+      try {
+        const parsedLoc = JSON.parse(savedLocRaw);
+        if (parsedLoc?.pincode && /^[1-9]\d{5}$/.test(String(parsedLoc.pincode))) {
+          savedDelivery = {
+            pincode: String(parsedLoc.pincode),
+            city: String(parsedLoc.city || ""),
+            state: String(parsedLoc.state || ""),
+          };
+          setDeliveryLocation(savedDelivery);
+          setPincodeInput(savedDelivery.pincode);
+          setPincodeResult("valid");
+          setCheckoutPincodeStatus("valid");
+        }
+      } catch {}
+    }
+
+    if (savedUserData || savedDelivery || defaultAddr) {
+      setCustomer((prev) => ({
+        ...prev,
+        name:
+          defaultAddr?.receiverName ||
+          (!isPlaceholderName(savedUserData?.name) ? savedUserData?.name : "") ||
+          prev.name,
+        phone:
+          defaultAddr?.receiverPhone || savedUserData?.phone || prev.phone,
+        address:
+          defaultAddr?.address || savedUserData?.address || prev.address,
+        city:
+          defaultAddr?.city ||
+          savedDelivery?.city ||
+          savedUserData?.city ||
+          prev.city,
+        pincode:
+          defaultAddr?.pincode ||
+          savedDelivery?.pincode ||
+          savedUserData?.pincode ||
+          prev.pincode,
+      }));
     }
   }, []);
 
@@ -506,7 +778,318 @@ export default function Home() {
     }
   };
 
-  const handleVerifyOtp = (e: React.FormEvent) => {
+  const saveAddressesToPhone = (phone: string, list: SavedAddress[]) => {
+    const normalized = normalizeSavedAddresses(list);
+    setSavedAddresses(normalized);
+    try {
+      localStorage.setItem(
+        getAddressesStorageKey(phone),
+        JSON.stringify(normalized)
+      );
+    } catch {}
+    return normalized;
+  };
+
+  const applyAddressToCheckoutForm = (addr: SavedAddress) => {
+    setSelectedAddressId(addr.id);
+    setIsAddingCheckoutAddress(false);
+    setCustomer((prev) => ({
+      ...prev,
+      name: addr.receiverName || prev.name,
+      phone: addr.receiverPhone || prev.phone,
+      address: addr.address,
+      city: addr.city,
+      pincode: addr.pincode,
+    }));
+    if (/^[1-9]\d{5}$/.test(addr.pincode)) {
+      void verifyAndSavePincode(addr.pincode, "checkout");
+    }
+  };
+
+  const openAddressForm = (existing?: SavedAddress) => {
+    setAddressFormError("");
+    if (existing) {
+      setEditingAddressId(existing.id);
+      setAddressForm({
+        label: existing.label,
+        receiverName: existing.receiverName,
+        receiverPhone: existing.receiverPhone,
+        address: existing.address,
+        city: existing.city,
+        pincode: existing.pincode,
+        isDefault: existing.isDefault,
+      });
+    } else {
+      setEditingAddressId(null);
+      setAddressForm({
+        label: savedAddresses.length === 0 ? "Home" : "Office",
+        receiverName: !isPlaceholderName(customerUser?.name)
+          ? customerUser?.name || ""
+          : "",
+        receiverPhone: customerUser?.phone || "",
+        address: "",
+        city: deliveryLocation?.city || "",
+        pincode: deliveryLocation?.pincode || "",
+        isDefault: savedAddresses.length === 0,
+      });
+    }
+    setIsAddressFormOpen(true);
+  };
+
+  const handleSaveAddressForm = (e: React.FormEvent) => {
+    e.preventDefault();
+    setAddressFormError("");
+    if (!customerUser?.phone) return;
+
+    const cleanRecPhone = addressForm.receiverPhone.replace(/\D/g, "");
+    const cleanPin = addressForm.pincode.replace(/\D/g, "");
+
+    if (!addressForm.receiverName.trim()) {
+      setAddressFormError("Please enter the receiver's full name.");
+      return;
+    }
+    if (cleanRecPhone.length !== 10) {
+      setAddressFormError("Please enter a valid 10-digit mobile number.");
+      return;
+    }
+    if (!addressForm.address.trim()) {
+      setAddressFormError("Please enter the full shipping address.");
+      return;
+    }
+    if (!addressForm.city.trim()) {
+      setAddressFormError("Please enter the city.");
+      return;
+    }
+    if (!/^[1-9]\d{5}$/.test(cleanPin)) {
+      setAddressFormError("Please enter a valid 6-digit Indian pincode.");
+      return;
+    }
+
+    const newItem: SavedAddress = {
+      id: editingAddressId || `addr-${Date.now()}`,
+      label: addressForm.label,
+      receiverName: addressForm.receiverName.trim(),
+      receiverPhone: cleanRecPhone,
+      address: addressForm.address.trim(),
+      city: addressForm.city.trim(),
+      pincode: cleanPin,
+      isDefault: addressForm.isDefault || savedAddresses.length === 0,
+    };
+
+    let updatedList: SavedAddress[];
+    if (editingAddressId) {
+      updatedList = savedAddresses.map((a) => {
+        if (a.id === editingAddressId) return newItem;
+        return newItem.isDefault ? { ...a, isDefault: false } : a;
+      });
+    } else {
+      const base = newItem.isDefault
+        ? savedAddresses.map((a) => ({ ...a, isDefault: false }))
+        : savedAddresses;
+      updatedList = [newItem, ...base];
+    }
+
+    const normalized = saveAddressesToPhone(customerUser.phone, updatedList);
+    if (newItem.isDefault || !selectedAddressId) {
+      setSelectedAddressId(newItem.id);
+      setCustomer((prev) => ({
+        ...prev,
+        name: newItem.receiverName,
+        phone: newItem.receiverPhone,
+        address: newItem.address,
+        city: newItem.city,
+        pincode: newItem.pincode,
+      }));
+    }
+    if (normalized.length > 0) {
+      const def = normalized.find((a) => a.isDefault) || normalized[0];
+      const updatedUser = {
+        ...customerUser,
+        address: def.address,
+        city: def.city,
+        pincode: def.pincode,
+      };
+      setCustomerUser(updatedUser);
+      localStorage.setItem("trovella_customer", JSON.stringify(updatedUser));
+      localStorage.setItem(
+        getAccountStorageKey(customerUser.phone),
+        JSON.stringify(updatedUser)
+      );
+    }
+
+    setIsAddressFormOpen(false);
+    setEditingAddressId(null);
+    showToast(
+      editingAddressId ? "Address updated!" : "New address saved!",
+      "success"
+    );
+  };
+
+  const handleSetDefaultAddress = (addrId: string) => {
+    if (!customerUser?.phone) return;
+    const updated = savedAddresses.map((a) => ({
+      ...a,
+      isDefault: a.id === addrId,
+    }));
+    const normalized = saveAddressesToPhone(customerUser.phone, updated);
+    const chosen = normalized.find((a) => a.id === addrId);
+    if (chosen) {
+      setSelectedAddressId(chosen.id);
+      setCustomer((prev) => ({
+        ...prev,
+        name: chosen.receiverName,
+        phone: chosen.receiverPhone,
+        address: chosen.address,
+        city: chosen.city,
+        pincode: chosen.pincode,
+      }));
+      const updatedUser = {
+        ...customerUser,
+        address: chosen.address,
+        city: chosen.city,
+        pincode: chosen.pincode,
+      };
+      setCustomerUser(updatedUser);
+      localStorage.setItem("trovella_customer", JSON.stringify(updatedUser));
+      localStorage.setItem(
+        getAccountStorageKey(customerUser.phone),
+        JSON.stringify(updatedUser)
+      );
+    }
+    showToast("Default delivery address updated.", "success");
+  };
+
+  const handleDeleteAddress = (addrId: string) => {
+    if (!customerUser?.phone) return;
+    const remaining = savedAddresses.filter((a) => a.id !== addrId);
+    const normalized = saveAddressesToPhone(customerUser.phone, remaining);
+    if (selectedAddressId === addrId) {
+      const nextDefault =
+        normalized.find((a) => a.isDefault) || normalized[0] || null;
+      setSelectedAddressId(nextDefault ? nextDefault.id : null);
+    }
+    showToast("Address removed.", "info");
+  };
+
+  const maybeSaveCheckoutAddressToBook = (targetUser: any) => {
+    if (!targetUser?.phone) return;
+    const cleanRecPhone = (customer.phone || targetUser.phone)
+      .replace(/\D/g, "")
+      .slice(0, 10);
+    const cleanPin = customer.pincode.replace(/\D/g, "").slice(0, 6);
+    if (
+      !customer.name.trim() ||
+      cleanRecPhone.length !== 10 ||
+      !customer.address.trim() ||
+      !customer.city.trim() ||
+      !/^[1-9]\d{5}$/.test(cleanPin)
+    ) {
+      return;
+    }
+
+    const exists = savedAddresses.some(
+      (a) =>
+        a.address.trim().toLowerCase() === customer.address.trim().toLowerCase() &&
+        a.pincode === cleanPin
+    );
+    if (exists) return;
+
+    const newAddr: SavedAddress = {
+      id: `addr-${Date.now()}`,
+      label: checkoutAddressLabel,
+      receiverName: customer.name.trim(),
+      receiverPhone: cleanRecPhone,
+      address: customer.address.trim(),
+      city: customer.city.trim(),
+      pincode: cleanPin,
+      isDefault: savedAddresses.length === 0,
+    };
+    const updated = saveAddressesToPhone(targetUser.phone, [
+      newAddr,
+      ...savedAddresses,
+    ]);
+    setSelectedAddressId(newAddr.id);
+    setIsAddingCheckoutAddress(false);
+    if (updated.length === 1) {
+      const updatedProfile = {
+        ...targetUser,
+        address: newAddr.address,
+        city: newAddr.city,
+        pincode: newAddr.pincode,
+      };
+      setCustomerUser(updatedProfile);
+      localStorage.setItem("trovella_customer", JSON.stringify(updatedProfile));
+      localStorage.setItem(
+        getAccountStorageKey(targetUser.phone),
+        JSON.stringify(updatedProfile)
+      );
+    }
+  };
+
+  const openCheckoutModal = (
+    loggedInProfile?: {
+      name?: string;
+      phone?: string;
+      email?: string;
+      address?: string;
+      city?: string;
+      pincode?: string;
+    },
+    overrideAddresses?: SavedAddress[]
+  ) => {
+    setCheckoutError("");
+    const activeProfile = loggedInProfile || customerUser;
+    const addrList = overrideAddresses ?? savedAddresses;
+    const defaultAddr =
+      addrList.find((a) => a.id === selectedAddressId) ||
+      addrList.find((a) => a.isDefault) ||
+      addrList[0] ||
+      null;
+
+    if (defaultAddr) {
+      setSelectedAddressId(defaultAddr.id);
+      setIsAddingCheckoutAddress(false);
+      setCustomer((prev) => ({
+        ...prev,
+        name: defaultAddr.receiverName || activeProfile?.name || prev.name,
+        phone: defaultAddr.receiverPhone || activeProfile?.phone || prev.phone,
+        address: defaultAddr.address,
+        city: defaultAddr.city,
+        pincode: defaultAddr.pincode,
+      }));
+      if (/^[1-9]\d{5}$/.test(defaultAddr.pincode)) {
+        void verifyAndSavePincode(defaultAddr.pincode, "checkout");
+      }
+    } else {
+      setSelectedAddressId(null);
+      setIsAddingCheckoutAddress(false);
+      setCustomer((prev) => ({
+        ...prev,
+        name:
+          prev.name ||
+          (!isPlaceholderName(activeProfile?.name)
+            ? activeProfile?.name || ""
+            : ""),
+        phone: activeProfile?.phone || prev.phone,
+        address: prev.address || activeProfile?.address || "",
+        city:
+          deliveryLocation?.city || prev.city || activeProfile?.city || "",
+        pincode:
+          deliveryLocation?.pincode ||
+          prev.pincode ||
+          activeProfile?.pincode ||
+          "",
+      }));
+      if (deliveryLocation) {
+        setCheckoutPincodeStatus("valid");
+      }
+    }
+
+    setIsCartOpen(false);
+    setIsCheckoutOpen(true);
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setOtpError("");
 
@@ -517,27 +1100,185 @@ export default function Home() {
 
     setIsVerifyingOtp(true);
     const cleanPhone = phoneNumber.replace(/\D/g, "");
-    const newProfile = {
+
+    let storedAcct: any = null;
+    try {
+      const rawAcct = localStorage.getItem(getAccountStorageKey(cleanPhone));
+      if (rawAcct) storedAcct = JSON.parse(rawAcct);
+    } catch {}
+
+    let loadedAddrs = readSavedAddressesFromStorage(cleanPhone, storedAcct);
+
+    // Enrich returning customers from existing orders table if local profile/addresses are missing
+    if (!storedAcct || isPlaceholderName(storedAcct.name) || loadedAddrs.length === 0) {
+      try {
+        const { data: pastOrders } = await supabase
+          .from("orders")
+          .select("customer_name,address,city,pincode")
+          .eq("phone", cleanPhone)
+          .order("id", { ascending: false })
+          .limit(3);
+
+        if (pastOrders && pastOrders.length > 0) {
+          const validNamedOrder = pastOrders.find(
+            (o) => !isPlaceholderName(o.customer_name)
+          );
+          if (validNamedOrder && (!storedAcct || isPlaceholderName(storedAcct.name))) {
+            storedAcct = {
+              ...(storedAcct || {}),
+              phone: cleanPhone,
+              name: validNamedOrder.customer_name,
+              joinedAt: storedAcct?.joinedAt || new Date().toLocaleDateString(),
+            };
+          }
+          if (loadedAddrs.length === 0) {
+            const firstOrderWithAddr = pastOrders.find(
+              (o) => o.address && o.city && o.pincode
+            );
+            if (firstOrderWithAddr) {
+              loadedAddrs = saveAddressesToPhone(cleanPhone, [
+                {
+                  id: `addr-${Date.now()}`,
+                  label: "Home",
+                  receiverName: !isPlaceholderName(firstOrderWithAddr.customer_name)
+                    ? firstOrderWithAddr.customer_name
+                    : "",
+                  receiverPhone: cleanPhone,
+                  address: String(firstOrderWithAddr.address),
+                  city: String(firstOrderWithAddr.city),
+                  pincode: String(firstOrderWithAddr.pincode),
+                  isDefault: true,
+                },
+              ]);
+            }
+          }
+        }
+      } catch {}
+    }
+
+    setSavedAddresses(loadedAddrs);
+    setIsVerifyingOtp(false);
+
+    if (!storedAcct || isPlaceholderName(storedAcct.name)) {
+      setPendingAuthPhone(cleanPhone);
+      setOnboardingName("");
+      setOnboardingEmail(storedAcct?.email || "");
+      setOnboardingError("");
+      setEnteredOtp("");
+      setAuthStep("onboarding");
+      return;
+    }
+
+    const activeProfile = {
+      ...storedAcct,
       phone: cleanPhone,
-      name: customer.name || `User ${cleanPhone.slice(-4)}`,
+      name: storedAcct.name,
+      email: storedAcct.email || "",
+      joinedAt: storedAcct.joinedAt || new Date().toLocaleDateString(),
+    };
+
+    setCustomerUser(activeProfile);
+    setProfileNameInput(activeProfile.name || "");
+    setProfileEmail(activeProfile.email || "");
+    localStorage.setItem("trovella_customer", JSON.stringify(activeProfile));
+    localStorage.setItem(
+      getAccountStorageKey(cleanPhone),
+      JSON.stringify(activeProfile)
+    );
+
+    setIsAuthModalOpen(false);
+    setAuthStep("phone");
+    setEnteredOtp("");
+
+    if (pendingCheckout) {
+      setPendingCheckout(false);
+      openCheckoutModal(activeProfile, loadedAddrs);
+      showToast(`Welcome back, ${activeProfile.name}! Continuing to checkout.`, "success");
+    } else {
+      const defAddr =
+        loadedAddrs.find((a) => a.isDefault) || loadedAddrs[0] || null;
+      if (defAddr) setSelectedAddressId(defAddr.id);
+      setCustomer((prev) => ({
+        ...prev,
+        phone: defAddr?.receiverPhone || cleanPhone,
+        name: defAddr?.receiverName || activeProfile.name,
+        address: defAddr?.address || prev.address,
+        city: defAddr?.city || prev.city,
+        pincode: defAddr?.pincode || prev.pincode,
+      }));
+      showToast(`Welcome back, ${activeProfile.name}!`, "success");
+    }
+  };
+
+  const handleCompleteOnboarding = (e: React.FormEvent) => {
+    e.preventDefault();
+    setOnboardingError("");
+
+    const trimmedName = onboardingName.trim();
+    const trimmedEmail = onboardingEmail.trim();
+
+    if (trimmedName.length < 2 || isPlaceholderName(trimmedName)) {
+      setOnboardingError("Please enter your full name (at least 2 characters).");
+      return;
+    }
+    if (trimmedEmail && !/^\S+@\S+\.\S+$/.test(trimmedEmail)) {
+      setOnboardingError("Please enter a valid email address or leave it blank.");
+      return;
+    }
+
+    const phone = pendingAuthPhone || phoneNumber.replace(/\D/g, "");
+    const completedProfile = {
+      phone,
+      name: trimmedName,
+      email: trimmedEmail,
       address: customer.address || "",
       city: customer.city || "",
       pincode: customer.pincode || "",
       joinedAt: new Date().toLocaleDateString(),
     };
 
-    setCustomerUser(newProfile);
-    localStorage.setItem("trovella_customer", JSON.stringify(newProfile));
+    const existingAddrs = readSavedAddressesFromStorage(phone, completedProfile);
+    setSavedAddresses(existingAddrs);
+    setCustomerUser(completedProfile);
+    setProfileNameInput(completedProfile.name);
+    setProfileEmail(trimmedEmail);
+    localStorage.setItem("trovella_customer", JSON.stringify(completedProfile));
+    localStorage.setItem(
+      getAccountStorageKey(phone),
+      JSON.stringify(completedProfile)
+    );
+
     setIsAuthModalOpen(false);
     setAuthStep("phone");
-    setEnteredOtp("");
-    setIsVerifyingOtp(false);
-    showToast("Signed in to TROVELLA.", "success");
+    setPendingAuthPhone("");
+    setOnboardingName("");
+    setOnboardingEmail("");
+
+    if (pendingCheckout) {
+      setPendingCheckout(false);
+      openCheckoutModal(completedProfile, existingAddrs);
+      showToast(
+        `Welcome, ${completedProfile.name}! Continuing to checkout.`,
+        "success"
+      );
+    } else {
+      setCustomer((prev) => ({
+        ...prev,
+        phone,
+        name: completedProfile.name,
+      }));
+      showToast(`Welcome to TROVELLA, ${completedProfile.name}!`, "success");
+    }
   };
 
   const handleCustomerLogout = () => {
     localStorage.removeItem("trovella_customer");
     setCustomerUser(null);
+    setSavedAddresses([]);
+    setSelectedAddressId(null);
+    setIsAddressFormOpen(false);
+    setPendingCheckout(false);
+    setIsCheckoutOpen(false);
     setIsProfileModalOpen(false);
     showToast("Signed out safely.", "info");
   };
@@ -654,15 +1395,108 @@ export default function Home() {
       .slice(0, 2);
   }, [products, safeCart]);
 
+  const estimatedDeliveryWindow = useMemo(
+    () => (hasMounted ? getEstimatedDeliveryWindow() : "3–4 Business Days"),
+    [hasMounted]
+  );
+
+  const verifyAndSavePincode = async (
+    rawPin: string,
+    source: "quickview" | "checkout"
+  ) => {
+    const cleaned = rawPin.replace(/\D/g, "").slice(0, 6);
+    if (!/^[1-9]\d{5}$/.test(cleaned)) {
+      if (source === "quickview") {
+        setPincodeResult("invalid");
+        setPincodeErrorMsg("Please enter a valid 6-digit Indian pincode (e.g. 400001).");
+      } else {
+        setCheckoutPincodeStatus("invalid");
+      }
+      return;
+    }
+
+    if (source === "quickview") {
+      setPincodeResult("loading");
+      setPincodeErrorMsg("");
+    } else {
+      setCheckoutPincodeStatus("loading");
+    }
+
+    latestPinLookupRef.current = cleaned;
+    let resolved: { city: string; state: string } | null = null;
+    let explicitlyInvalid = false;
+
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 4500);
+      const res = await fetch(`https://api.postalpincode.in/pincode/${cleaned}`, {
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+
+      if (res.ok) {
+        const data = await res.json();
+        const entry = Array.isArray(data) ? data[0] : null;
+        if (
+          entry?.Status === "Success" &&
+          Array.isArray(entry?.PostOffice) &&
+          entry.PostOffice.length > 0
+        ) {
+          const po = entry.PostOffice[0];
+          resolved = {
+            city: String(po.District || po.Block || po.Name || "").trim(),
+            state: String(po.State || "").trim(),
+          };
+        } else if (entry?.Status === "Error") {
+          explicitlyInvalid = true;
+        }
+      }
+    } catch {
+      // Network/CORS/timeout fallback below
+    }
+
+    if (latestPinLookupRef.current !== cleaned) return;
+
+    if (!resolved && !explicitlyInvalid) {
+      resolved = getFallbackLocationForPincode(cleaned);
+    }
+
+    if (!resolved) {
+      if (source === "quickview") {
+        setPincodeResult("invalid");
+        setPincodeErrorMsg("Could not service this pincode. Please check and try another Indian pincode.");
+      } else {
+        setCheckoutPincodeStatus("invalid");
+      }
+      return;
+    }
+
+    const savedObj = {
+      pincode: cleaned,
+      city: resolved.city,
+      state: resolved.state,
+    };
+
+    setDeliveryLocation(savedObj);
+    setPincodeInput(cleaned);
+    setPincodeResult("valid");
+    setCheckoutPincodeStatus("valid");
+    setPincodeErrorMsg("");
+
+    try {
+      localStorage.setItem(DELIVERY_STORAGE_KEY, JSON.stringify(savedObj));
+    } catch {}
+
+    setCustomer((prev) => ({
+      ...prev,
+      pincode: cleaned,
+      city: resolved.city || prev.city,
+    }));
+  };
+
   const handleCheckPincode = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = pincodeInput.replace(/\D/g, "");
-    if (/^[1-9]\d{5}$/.test(cleaned)) {
-      setPincodeInput(cleaned);
-      setPincodeResult("valid");
-    } else {
-      setPincodeResult("invalid");
-    }
+    void verifyAndSavePincode(pincodeInput, "quickview");
   };
 
   const handleAddToCartAttempt = (product: any, e?: React.MouseEvent) => {
@@ -756,6 +1590,7 @@ export default function Home() {
   const handleAddReview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!customerUser) {
+      setPendingCheckout(false);
       setIsAuthModalOpen(true);
       return;
     }
@@ -908,6 +1743,17 @@ export default function Home() {
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     setCheckoutError("");
+
+    if (!customerUser) {
+      setCheckoutError("Please login to place your order.");
+      setIsCheckoutOpen(false);
+      setPendingCheckout(true);
+      setOtpError("");
+      setIsAuthModalOpen(true);
+      showToast("Please login to continue to checkout.", "info");
+      return;
+    }
+
     const effectivePhone = (customerUser?.phone || customer.phone || "").replace(
       /\D/g,
       ""
@@ -1056,6 +1902,9 @@ export default function Home() {
               }
 
               await deductStockInDatabase();
+              if ((isAddingCheckoutAddress || savedAddresses.length === 0) && saveNewAddressToBook) {
+                maybeSaveCheckoutAddressToBook(customerUser);
+              }
               setLastPlacedOrder(orderPayload);
               setOrderPlaced(true);
               clearCartStore();
@@ -1086,6 +1935,9 @@ export default function Home() {
           setCheckoutError("Order placing failed: " + error.message);
         } else {
           await deductStockInDatabase();
+          if ((isAddingCheckoutAddress || savedAddresses.length === 0) && saveNewAddressToBook) {
+            maybeSaveCheckoutAddressToBook(customerUser);
+          }
           setLastPlacedOrder(orderPayload);
           setOrderPlaced(true);
           clearCartStore();
@@ -1371,7 +2223,11 @@ export default function Home() {
               <button
                 type="button"
                 aria-label="Sign in"
-                onClick={() => setIsAuthModalOpen(true)}
+                onClick={() => {
+                  setPendingCheckout(false);
+                  setOtpError("");
+                  setIsAuthModalOpen(true);
+                }}
                 className="flex items-center justify-center gap-1.5 text-[11px] sm:text-xs font-bold tracking-wider uppercase bg-[#1C1815] hover:bg-[#6E1630] text-[#FAF7F2] min-w-[44px] px-2.5 sm:px-4 h-11 rounded-full transition cursor-pointer shadow-xs"
               >
                 <User className="w-3.5 h-3.5 shrink-0" />
@@ -2621,29 +3477,52 @@ export default function Home() {
                     onChange={(e) => {
                       const val = e.target.value.replace(/\D/g, "").slice(0, 6);
                       setPincodeInput(val);
-                      if (pincodeResult !== "idle") setPincodeResult("idle");
+                      if (pincodeResult !== "idle") {
+                        setPincodeResult("idle");
+                        setPincodeErrorMsg("");
+                      }
                     }}
                     className="flex-1 min-w-0 w-full min-h-[44px] px-3 bg-white border border-[#E7DFD1] rounded-xl text-sm font-semibold text-[#1C1815] placeholder:text-[#8C8177] focus:outline-none focus:border-[#6E1630]"
                   />
                   <button
                     type="submit"
-                    className="min-h-[44px] px-3.5 sm:px-4 rounded-xl bg-[#1C1815] hover:bg-[#6E1630] text-[#FAF7F2] text-xs font-bold uppercase tracking-wider cursor-pointer transition shrink-0"
+                    disabled={pincodeResult === "loading"}
+                    className="min-h-[44px] px-3.5 sm:px-4 rounded-xl bg-[#1C1815] hover:bg-[#6E1630] text-[#FAF7F2] text-xs font-bold uppercase tracking-wider cursor-pointer transition shrink-0 inline-flex items-center gap-1.5 disabled:opacity-70"
                   >
-                    Check
+                    {pincodeResult === "loading" ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Checking</span>
+                      </>
+                    ) : (
+                      "Check"
+                    )}
                   </button>
                 </form>
-                {pincodeResult === "valid" && (
-                  <p className="text-[11px] font-semibold text-[#15803D] bg-[#ECFDF3] border border-[#BBF7D0] px-3 py-2 rounded-xl flex items-start gap-1.5">
-                    <CheckCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                    <span>
-                      Estimated Delivery: 3–4 Business Days • Free Insured
-                      Shipping &amp; COD Available
-                    </span>
-                  </p>
+                {pincodeResult === "valid" && deliveryLocation && (
+                  <div className="text-[11px] font-semibold text-[#15803D] bg-[#ECFDF3] border border-[#BBF7D0] px-3 py-2.5 rounded-xl flex items-start gap-2">
+                    <CheckCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5 leading-snug">
+                      <p className="font-bold text-[#14532D] flex items-center gap-1">
+                        <MapPin className="w-3 h-3 shrink-0" />
+                        <span>
+                          Delivering to {deliveryLocation.city}
+                          {deliveryLocation.state ? `, ${deliveryLocation.state}` : ""} ({deliveryLocation.pincode})
+                        </span>
+                      </p>
+                      <p>
+                        Est. Delivery by <strong>{estimatedDeliveryWindow}</strong> (+3–4 business days)
+                      </p>
+                      <p className="text-[10px] text-[#15803D]/90">
+                        Free Insured Delivery &amp; COD Available
+                      </p>
+                    </div>
+                  </div>
                 )}
                 {pincodeResult === "invalid" && (
                   <p className="text-[11px] font-semibold text-[#B91C1C]">
-                    Please enter a valid 6-digit Indian pincode (e.g. 400001).
+                    {pincodeErrorMsg ||
+                      "Please enter a valid 6-digit Indian pincode (e.g. 400001)."}
                   </p>
                 )}
               </div>
@@ -3325,9 +4204,14 @@ export default function Home() {
                 <button
                   type="button"
                   onClick={() => {
-                    setCheckoutError("");
-                    setIsCartOpen(false);
-                    setIsCheckoutOpen(true);
+                    if (!customerUser) {
+                      setIsCartOpen(false);
+                      setPendingCheckout(true);
+                      setOtpError("");
+                      setIsAuthModalOpen(true);
+                      return;
+                    }
+                    openCheckoutModal();
                   }}
                   className="w-full min-h-[48px] bg-[#6E1630] hover:bg-[#541024] text-white py-3.5 rounded-full font-bold text-xs uppercase tracking-[0.2em] transition flex items-center justify-center gap-2 cursor-pointer shadow-lg"
                 >
@@ -3409,9 +4293,154 @@ export default function Home() {
                   </button>
                 </div>
 
+                {/* 1-Click Saved Addresses Selector */}
+                {savedAddresses.length > 0 && (
+                  <div className="space-y-2.5 bg-white p-3.5 rounded-2xl border border-[#E7DFD1]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#1C1815] flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-[#6E1630]" />
+                        Saved Addresses ({savedAddresses.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsAddingCheckoutAddress(true);
+                          setSelectedAddressId(null);
+                          setCheckoutAddressLabel("Home");
+                          setSaveNewAddressToBook(true);
+                          setCustomer((prev) => ({
+                            ...prev,
+                            name: !isPlaceholderName(customerUser?.name)
+                              ? customerUser?.name || ""
+                              : "",
+                            phone: customerUser?.phone || "",
+                            address: "",
+                            city: "",
+                            pincode: "",
+                          }));
+                          setCheckoutPincodeStatus("idle");
+                        }}
+                        className="min-h-[44px] px-3 rounded-xl bg-[#FAF7F2] hover:bg-[#F3EDE2] border border-[#E2D8C8] text-[#6E1630] text-[11px] font-bold cursor-pointer transition inline-flex items-center gap-1"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Add New Address
+                      </button>
+                    </div>
+
+                    <div className="space-y-2 max-h-44 overflow-y-auto pr-0.5">
+                      {savedAddresses.map((addr) => {
+                        const isSelected =
+                          !isAddingCheckoutAddress && selectedAddressId === addr.id;
+                        return (
+                          <button
+                            key={addr.id}
+                            type="button"
+                            onClick={() => applyAddressToCheckoutForm(addr)}
+                            className={`w-full text-left p-3 rounded-xl border transition cursor-pointer flex items-start justify-between gap-2 ${
+                              isSelected
+                                ? "border-[#6E1630] bg-[#FAF7F2] ring-2 ring-[#6E1630]/15"
+                                : "border-[#E7DFD1] bg-white hover:border-[#C69C53]"
+                            }`}
+                          >
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#F3EDE2] text-[#1C1815]">
+                                  {addr.label === "Home" ? (
+                                    <HomeIcon className="w-3 h-3 text-[#6E1630]" />
+                                  ) : addr.label === "Office" ? (
+                                    <Briefcase className="w-3 h-3 text-[#6E1630]" />
+                                  ) : (
+                                    <MapPin className="w-3 h-3 text-[#6E1630]" />
+                                  )}
+                                  {addr.label}
+                                </span>
+                                {addr.isDefault && (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#ECFDF3] text-[#15803D] border border-[#BBF7D0]">
+                                    Default
+                                  </span>
+                                )}
+                                <span className="font-bold text-xs text-[#1C1815] truncate">
+                                  {addr.receiverName}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-[#5A5149] leading-snug">
+                                {addr.address}, {addr.city} – {addr.pincode}
+                              </p>
+                              <p className="text-[10px] text-[#8C6D46] font-semibold">
+                                +91 {addr.receiverPhone}
+                              </p>
+                            </div>
+                            <span
+                              className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
+                                isSelected
+                                  ? "bg-[#6E1630] border-[#6E1630] text-white"
+                                  : "border-[#D8CCB9] bg-white"
+                              }`}
+                            >
+                              {isSelected && <Check className="w-3 h-3" />}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {(isAddingCheckoutAddress || savedAddresses.length === 0) && (
+                  <div className="p-3 rounded-2xl bg-[#F3EDE2]/60 border border-[#E2D8C8] space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#6E1630]">
+                        {savedAddresses.length > 0
+                          ? "New Delivery Address"
+                          : "Address Label"}
+                      </span>
+                      {isAddingCheckoutAddress && savedAddresses.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const fallback =
+                              savedAddresses.find((a) => a.isDefault) ||
+                              savedAddresses[0];
+                            if (fallback) applyAddressToCheckoutForm(fallback);
+                          }}
+                          className="text-[11px] font-bold text-[#6B625A] hover:text-[#1C1815] cursor-pointer"
+                        >
+                          Use Saved Instead
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex gap-2">
+                      {(["Home", "Office", "Other"] as AddressLabel[]).map(
+                        (lbl) => (
+                          <button
+                            key={lbl}
+                            type="button"
+                            onClick={() => setCheckoutAddressLabel(lbl)}
+                            className={`flex-1 min-h-[40px] rounded-xl text-[11px] font-bold border transition cursor-pointer ${
+                              checkoutAddressLabel === lbl
+                                ? "bg-[#6E1630] text-white border-[#6E1630]"
+                                : "bg-white text-[#4A423B] border-[#E7DFD1]"
+                            }`}
+                          >
+                            {lbl}
+                          </button>
+                        )
+                      )}
+                    </div>
+                    <label className="flex items-center gap-2 text-[11px] font-semibold text-[#4A423B] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={saveNewAddressToBook}
+                        onChange={(e) => setSaveNewAddressToBook(e.target.checked)}
+                        className="accent-[#6E1630] w-4 h-4 rounded"
+                      />
+                      <span>Save this address to my Address Book</span>
+                    </label>
+                  </div>
+                )}
+
                 <div>
                   <label className="font-bold block mb-1 text-[#4A423B]">
-                    Full Name
+                    Receiver Full Name
                   </label>
                   <input
                     required
@@ -3433,7 +4462,7 @@ export default function Home() {
                     required
                     type="tel"
                     placeholder="10-digit mobile number"
-                    value={customerUser?.phone || customer.phone}
+                    value={customer.phone || customerUser?.phone || ""}
                     onChange={(e) =>
                       setCustomer({ ...customer, phone: e.target.value })
                     }
@@ -3457,37 +4486,76 @@ export default function Home() {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="font-bold block mb-1 text-[#4A423B]">
-                      City
-                    </label>
-                    <input
-                      required
-                      type="text"
-                      placeholder="City"
-                      value={customer.city}
-                      onChange={(e) =>
-                        setCustomer({ ...customer, city: e.target.value })
-                      }
-                      className="w-full min-h-[44px] p-3 bg-white border border-[#E7DFD1] rounded-xl text-sm text-[#1C1815] focus:outline-none focus:border-[#6E1630]"
-                    />
+                <div className="space-y-2">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="font-bold block mb-1 text-[#4A423B]">
+                        City
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        placeholder="City"
+                        value={customer.city}
+                        onChange={(e) =>
+                          setCustomer({ ...customer, city: e.target.value })
+                        }
+                        className="w-full min-h-[44px] p-3 bg-white border border-[#E7DFD1] rounded-xl text-sm text-[#1C1815] focus:outline-none focus:border-[#6E1630]"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold block mb-1 text-[#4A423B]">
+                        Pincode
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        placeholder="6-digit Pincode"
+                        value={customer.pincode}
+                        onChange={(e) => {
+                          const val = e.target.value.replace(/\D/g, "").slice(0, 6);
+                          setCustomer({ ...customer, pincode: val });
+                          if (val.length === 6) {
+                            void verifyAndSavePincode(val, "checkout");
+                          } else {
+                            latestPinLookupRef.current = val;
+                            setCheckoutPincodeStatus("idle");
+                          }
+                        }}
+                        className="w-full min-h-[44px] p-3 bg-white border border-[#E7DFD1] rounded-xl text-sm text-[#1C1815] focus:outline-none focus:border-[#6E1630]"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="font-bold block mb-1 text-[#4A423B]">
-                      Pincode
-                    </label>
-                    <input
-                      required
-                      type="text"
-                      placeholder="Pincode"
-                      value={customer.pincode}
-                      onChange={(e) =>
-                        setCustomer({ ...customer, pincode: e.target.value })
-                      }
-                      className="w-full min-h-[44px] p-3 bg-white border border-[#E7DFD1] rounded-xl text-sm text-[#1C1815] focus:outline-none focus:border-[#6E1630]"
-                    />
-                  </div>
+
+                  {checkoutPincodeStatus === "loading" && (
+                    <p className="text-[11px] font-semibold text-[#6B625A] flex items-center gap-1.5">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#6E1630]" />
+                      <span>Detecting city &amp; delivery date...</span>
+                    </p>
+                  )}
+
+                  {checkoutPincodeStatus === "valid" && deliveryLocation && (
+                    <div className="text-[11px] font-semibold text-[#15803D] bg-[#ECFDF3] border border-[#BBF7D0] px-3 py-2 rounded-xl flex items-start gap-2">
+                      <CheckCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>
+                        <strong>
+                          {deliveryLocation.city}
+                          {deliveryLocation.state ? `, ${deliveryLocation.state}` : ""}
+                        </strong>{" "}
+                        • Est. Delivery: <strong>{estimatedDeliveryWindow}</strong> •
+                        Free Insured Delivery &amp; COD Available
+                      </span>
+                    </div>
+                  )}
+
+                  {checkoutPincodeStatus === "invalid" && (
+                    <p className="text-[11px] font-semibold text-[#B91C1C]">
+                      Could not verify this 6-digit Indian pincode. Please check or
+                      enter city manually.
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-2 pt-2 border-t border-[#E7DFD1]">
@@ -3581,12 +4649,15 @@ export default function Home() {
         </div>
       )}
 
-      {/* AUTH (OTP) MODAL */}
+      {/* AUTH (OTP & ONBOARDING) MODAL */}
       {isAuthModalOpen && (
         <div
           onClick={() => {
             setIsAuthModalOpen(false);
+            setPendingCheckout(false);
+            setAuthStep("phone");
             setOtpError("");
+            setOnboardingError("");
           }}
           className="fixed inset-0 z-50 bg-[#1C1815]/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn"
         >
@@ -3601,7 +4672,10 @@ export default function Home() {
               aria-label="Close login modal"
               onClick={() => {
                 setIsAuthModalOpen(false);
+                setPendingCheckout(false);
+                setAuthStep("phone");
                 setOtpError("");
+                setOnboardingError("");
               }}
               className="absolute top-4 right-4 text-[#6B625A] hover:text-[#1C1815] w-11 h-11 rounded-full hover:bg-[#F3EDE2] flex items-center justify-center cursor-pointer transition"
             >
@@ -3609,15 +4683,35 @@ export default function Home() {
             </button>
             <div className="text-center space-y-2">
               <div className="w-14 h-14 bg-white rounded-2xl border border-[#E7DFD1] flex items-center justify-center mx-auto text-[#6E1630] shadow-xs mb-1">
-                <Phone className="w-6 h-6" />
+                {authStep === "onboarding" ? (
+                  <User className="w-6 h-6" />
+                ) : (
+                  <Phone className="w-6 h-6" />
+                )}
               </div>
               <h3 className="font-serif font-bold text-2xl text-[#1C1815]">
-                Welcome to Trovella
+                {authStep === "onboarding"
+                  ? "Complete Your Profile"
+                  : "Welcome to Trovella"}
               </h3>
               <p className="text-xs text-[#6B625A]">
-                Sign in with your mobile number for instant order tracking
+                {authStep === "onboarding"
+                  ? `Verified +91 ${pendingAuthPhone || phoneNumber} • Enter your name to personalize your account`
+                  : "Sign in with your mobile number for instant order tracking"}
               </p>
             </div>
+
+            {pendingCheckout && (
+              <div
+                role="status"
+                className="px-3.5 py-2.5 rounded-2xl bg-[#6E1630]/8 border border-[#6E1630]/25 text-[#6E1630] text-xs font-bold text-center flex items-center justify-center gap-2"
+              >
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>
+                  Please login or create an account to continue to checkout
+                </span>
+              </div>
+            )}
 
             {authStep === "phone" ? (
               <form onSubmit={handleSendInstantOtp} className="space-y-4 text-xs">
@@ -3664,7 +4758,7 @@ export default function Home() {
                   )}
                 </button>
               </form>
-            ) : (
+            ) : authStep === "otp" ? (
               <form onSubmit={handleVerifyOtp} className="space-y-4 text-xs">
                 <div className="bg-white border border-[#E7DFD1] p-3.5 rounded-2xl text-center space-y-1">
                   <div className="flex items-center justify-center gap-1.5 text-[#6E1630] font-bold text-xs">
@@ -3725,6 +4819,50 @@ export default function Home() {
                     )}
                   </button>
                 </div>
+              </form>
+            ) : (
+              <form onSubmit={handleCompleteOnboarding} className="space-y-4 text-xs">
+                <div>
+                  <label className="font-bold block mb-1 text-[#4A423B]">
+                    Full Name <span className="text-[#6E1630]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Aditi Sharma"
+                    value={onboardingName}
+                    onChange={(e) => setOnboardingName(e.target.value)}
+                    className="w-full min-h-[44px] p-3 bg-white border border-[#E7DFD1] rounded-xl text-sm text-[#1C1815] focus:outline-none focus:border-[#6E1630]"
+                  />
+                </div>
+
+                <div>
+                  <label className="font-bold block mb-1 text-[#4A423B]">
+                    Email Address (Optional)
+                  </label>
+                  <input
+                    type="email"
+                    placeholder="aditi@example.com"
+                    value={onboardingEmail}
+                    onChange={(e) => setOnboardingEmail(e.target.value)}
+                    className="w-full min-h-[44px] p-3 bg-white border border-[#E7DFD1] rounded-xl text-sm text-[#1C1815] focus:outline-none focus:border-[#6E1630]"
+                  />
+                </div>
+
+                {onboardingError && (
+                  <p className="text-[11px] text-[#B91C1C] font-semibold">
+                    {onboardingError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  className="w-full min-h-[48px] bg-[#6E1630] hover:bg-[#541024] text-white py-3.5 rounded-full font-bold uppercase tracking-wider transition cursor-pointer shadow-md"
+                >
+                  {pendingCheckout
+                    ? "Save & Continue to Checkout"
+                    : "Complete Profile"}
+                </button>
               </form>
             )}
           </div>
@@ -3794,97 +4932,430 @@ export default function Home() {
             </div>
 
             {profileTab === "details" && (
-              <div className="space-y-3.5 text-xs overflow-y-auto pr-1">
-                <div>
-                  <label className="font-bold block mb-1 text-[#4A423B]">
-                    Full Name
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Your Name"
-                    value={customer.name}
-                    onChange={(e) =>
-                      setCustomer({ ...customer, name: e.target.value })
-                    }
-                    className="w-full min-h-[44px] p-3 bg-white border border-[#E7DFD1] rounded-xl text-sm text-[#1C1815] focus:outline-none focus:border-[#6E1630]"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold block mb-1 text-[#4A423B]">
-                    Saved Address
-                  </label>
-                  <textarea
-                    rows={2}
-                    placeholder="Flat, Street, Area..."
-                    value={customer.address}
-                    onChange={(e) =>
-                      setCustomer({ ...customer, address: e.target.value })
-                    }
-                    className="w-full p-3 bg-white border border-[#E7DFD1] rounded-xl text-sm text-[#1C1815] focus:outline-none focus:border-[#6E1630]"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="font-bold block mb-1 text-[#4A423B]">
-                      City
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="City"
-                      value={customer.city}
-                      onChange={(e) =>
-                        setCustomer({ ...customer, city: e.target.value })
-                      }
-                      className="w-full min-h-[44px] p-3 bg-white border border-[#E7DFD1] rounded-xl text-sm text-[#1C1815] focus:outline-none focus:border-[#6E1630]"
-                    />
+              <div className="space-y-5 text-xs overflow-y-auto pr-1">
+                {/* Account Profile Section */}
+                <div className="bg-white p-4 rounded-2xl border border-[#E7DFD1] space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="font-bold text-xs uppercase tracking-wider text-[#1C1815]">
+                      Account Details
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={handleCustomerLogout}
+                      aria-label="Logout"
+                      className="min-h-[44px] px-3.5 bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA] rounded-full hover:bg-[#FEE2E2] inline-flex items-center gap-1.5 text-[11px] font-bold transition cursor-pointer"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>Logout</span>
+                    </button>
                   </div>
-                  <div>
-                    <label className="font-bold block mb-1 text-[#4A423B]">
-                      Pincode
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Pincode"
-                      value={customer.pincode}
-                      onChange={(e) =>
-                        setCustomer({ ...customer, pincode: e.target.value })
-                      }
-                      className="w-full min-h-[44px] p-3 bg-white border border-[#E7DFD1] rounded-xl text-sm text-[#1C1815] focus:outline-none focus:border-[#6E1630]"
-                    />
+
+                  {isPlaceholderName(customerUser?.name) && (
+                    <p className="text-[11px] font-semibold text-[#6E1630] bg-[#6E1630]/8 border border-[#6E1630]/20 px-3 py-2 rounded-xl">
+                      Please enter your Full Name to complete your TROVELLA profile.
+                    </p>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="font-bold block mb-1 text-[#4A423B]">
+                        Full Name
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Your Full Name"
+                        value={profileNameInput}
+                        onChange={(e) => setProfileNameInput(e.target.value)}
+                        className="w-full min-h-[44px] p-3 bg-[#FAF7F2] border border-[#E7DFD1] rounded-xl text-sm text-[#1C1815] focus:outline-none focus:border-[#6E1630]"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold block mb-1 text-[#4A423B]">
+                        Email (Optional)
+                      </label>
+                      <div className="relative">
+                        <Mail className="w-3.5 h-3.5 text-[#8C8177] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="email"
+                          placeholder="name@example.com"
+                          value={profileEmail}
+                          onChange={(e) => setProfileEmail(e.target.value)}
+                          className="w-full min-h-[44px] pl-9 pr-3 py-2.5 bg-[#FAF7F2] border border-[#E7DFD1] rounded-xl text-sm text-[#1C1815] focus:outline-none focus:border-[#6E1630]"
+                        />
+                      </div>
+                    </div>
                   </div>
-                </div>
-                <div className="pt-2 flex gap-2">
+
                   <button
                     type="button"
                     onClick={() => {
+                      const trimmed = profileNameInput.trim();
+                      if (trimmed.length < 2 || isPlaceholderName(trimmed)) {
+                        showToast("Please enter your real full name.", "error");
+                        return;
+                      }
+                      if (
+                        profileEmail.trim() &&
+                        !/^\S+@\S+\.\S+$/.test(profileEmail.trim())
+                      ) {
+                        showToast("Please enter a valid email address.", "error");
+                        return;
+                      }
                       const updated = {
                         ...customerUser,
-                        name: customer.name,
-                        address: customer.address,
-                        city: customer.city,
-                        pincode: customer.pincode,
+                        name: trimmed,
+                        email: profileEmail.trim(),
                       };
                       setCustomerUser(updated);
                       localStorage.setItem(
                         "trovella_customer",
                         JSON.stringify(updated)
                       );
+                      if (customerUser?.phone) {
+                        localStorage.setItem(
+                          getAccountStorageKey(customerUser.phone),
+                          JSON.stringify(updated)
+                        );
+                      }
                       showToast("Profile updated successfully!", "success");
-                      setIsProfileModalOpen(false);
                     }}
-                    className="flex-1 min-h-[44px] bg-[#6E1630] hover:bg-[#541024] text-white py-3 rounded-full font-bold uppercase tracking-wider transition cursor-pointer"
+                    className="w-full min-h-[44px] bg-[#1C1815] hover:bg-[#6E1630] text-white py-2.5 rounded-full font-bold uppercase tracking-wider transition cursor-pointer"
                   >
-                    Save Details
+                    Save Profile
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleCustomerLogout}
-                    aria-label="Logout"
-                    className="w-12 min-h-[44px] bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA] rounded-full hover:bg-[#FEE2E2] flex items-center justify-center transition cursor-pointer"
-                    title="Logout"
-                  >
-                    <LogOut className="w-4 h-4" />
-                  </button>
+                </div>
+
+                {/* Multi-Address Book Section */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h4 className="font-bold text-xs uppercase tracking-wider text-[#1C1815]">
+                        Address Book ({savedAddresses.length})
+                      </h4>
+                      <p className="text-[11px] text-[#6B625A]">
+                        Save Home, Office &amp; Gifting addresses for 1-click checkout
+                      </p>
+                    </div>
+                    {!isAddressFormOpen && (
+                      <button
+                        type="button"
+                        onClick={() => openAddressForm()}
+                        className="min-h-[44px] px-3.5 rounded-full bg-[#6E1630] hover:bg-[#541024] text-white text-[11px] font-bold uppercase tracking-wider cursor-pointer transition inline-flex items-center gap-1.5 shrink-0"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Add Address
+                      </button>
+                    )}
+                  </div>
+
+                  {isAddressFormOpen && (
+                    <form
+                      onSubmit={handleSaveAddressForm}
+                      className="bg-white p-4 rounded-2xl border-2 border-[#C69C53] space-y-3"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-xs text-[#6E1630] uppercase tracking-wider">
+                          {editingAddressId ? "Edit Address" : "Add New Address"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsAddressFormOpen(false);
+                            setEditingAddressId(null);
+                            setAddressFormError("");
+                          }}
+                          className="text-xs font-bold text-[#6B625A] hover:text-[#1C1815] cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+
+                      <div className="flex gap-2">
+                        {(["Home", "Office", "Other"] as AddressLabel[]).map(
+                          (lbl) => (
+                            <button
+                              key={lbl}
+                              type="button"
+                              onClick={() =>
+                                setAddressForm({ ...addressForm, label: lbl })
+                              }
+                              className={`flex-1 min-h-[44px] rounded-xl text-xs font-bold border transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                                addressForm.label === lbl
+                                  ? "bg-[#6E1630] text-white border-[#6E1630]"
+                                  : "bg-[#FAF7F2] text-[#4A423B] border-[#E7DFD1]"
+                              }`}
+                            >
+                              {lbl === "Home" ? (
+                                <HomeIcon className="w-3.5 h-3.5" />
+                              ) : lbl === "Office" ? (
+                                <Briefcase className="w-3.5 h-3.5" />
+                              ) : (
+                                <MapPin className="w-3.5 h-3.5" />
+                              )}
+                              <span>{lbl}</span>
+                            </button>
+                          )
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="font-bold block mb-1 text-[#4A423B]">
+                            Receiver Full Name
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            placeholder="Receiver Name"
+                            value={addressForm.receiverName}
+                            onChange={(e) =>
+                              setAddressForm({
+                                ...addressForm,
+                                receiverName: e.target.value,
+                              })
+                            }
+                            className="w-full min-h-[44px] p-2.5 bg-[#FAF7F2] border border-[#E7DFD1] rounded-xl text-sm text-[#1C1815] focus:outline-none focus:border-[#6E1630]"
+                          />
+                        </div>
+                        <div>
+                          <label className="font-bold block mb-1 text-[#4A423B]">
+                            Receiver Phone
+                          </label>
+                          <input
+                            type="tel"
+                            maxLength={10}
+                            required
+                            placeholder="10-digit mobile"
+                            value={addressForm.receiverPhone}
+                            onChange={(e) =>
+                              setAddressForm({
+                                ...addressForm,
+                                receiverPhone: e.target.value.replace(/\D/g, ""),
+                              })
+                            }
+                            className="w-full min-h-[44px] p-2.5 bg-[#FAF7F2] border border-[#E7DFD1] rounded-xl text-sm text-[#1C1815] focus:outline-none focus:border-[#6E1630]"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="font-bold block mb-1 text-[#4A423B]">
+                          Full Address
+                        </label>
+                        <textarea
+                          rows={2}
+                          required
+                          placeholder="Flat, Building, Street, Landmark..."
+                          value={addressForm.address}
+                          onChange={(e) =>
+                            setAddressForm({
+                              ...addressForm,
+                              address: e.target.value,
+                            })
+                          }
+                          className="w-full p-2.5 bg-[#FAF7F2] border border-[#E7DFD1] rounded-xl text-sm text-[#1C1815] focus:outline-none focus:border-[#6E1630]"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="font-bold block mb-1 text-[#4A423B]">
+                            Pincode
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            required
+                            placeholder="6-digit Pincode"
+                            value={addressForm.pincode}
+                            onChange={async (e) => {
+                              const val = e.target.value
+                                .replace(/\D/g, "")
+                                .slice(0, 6);
+                              setAddressForm((prev) => ({
+                                ...prev,
+                                pincode: val,
+                              }));
+                              if (/^[1-9]\d{5}$/.test(val)) {
+                                let foundCity = "";
+                                try {
+                                  const res = await fetch(
+                                    `https://api.postalpincode.in/pincode/${val}`
+                                  );
+                                  if (res.ok) {
+                                    const data = await res.json();
+                                    const po = data?.[0]?.PostOffice?.[0];
+                                    if (po) {
+                                      foundCity = String(
+                                        po.District || po.Block || po.Name || ""
+                                      ).trim();
+                                    }
+                                  }
+                                } catch {}
+                                if (!foundCity) {
+                                  foundCity =
+                                    getFallbackLocationForPincode(val)?.city || "";
+                                }
+                                if (foundCity) {
+                                  setAddressForm((prev) =>
+                                    prev.pincode === val
+                                      ? { ...prev, city: foundCity }
+                                      : prev
+                                  );
+                                }
+                              }
+                            }}
+                            className="w-full min-h-[44px] p-2.5 bg-[#FAF7F2] border border-[#E7DFD1] rounded-xl text-sm text-[#1C1815] focus:outline-none focus:border-[#6E1630]"
+                          />
+                        </div>
+                        <div>
+                          <label className="font-bold block mb-1 text-[#4A423B]">
+                            City
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            placeholder="City"
+                            value={addressForm.city}
+                            onChange={(e) =>
+                              setAddressForm({
+                                ...addressForm,
+                                city: e.target.value,
+                              })
+                            }
+                            className="w-full min-h-[44px] p-2.5 bg-[#FAF7F2] border border-[#E7DFD1] rounded-xl text-sm text-[#1C1815] focus:outline-none focus:border-[#6E1630]"
+                          />
+                        </div>
+                      </div>
+
+                      <label className="flex items-center gap-2 text-xs font-semibold text-[#4A423B] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={addressForm.isDefault}
+                          onChange={(e) =>
+                            setAddressForm({
+                              ...addressForm,
+                              isDefault: e.target.checked,
+                            })
+                          }
+                          className="accent-[#6E1630] w-4 h-4 rounded"
+                        />
+                        <span>Set as Default delivery address</span>
+                      </label>
+
+                      {addressFormError && (
+                        <p className="text-[11px] text-[#B91C1C] font-semibold">
+                          {addressFormError}
+                        </p>
+                      )}
+
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsAddressFormOpen(false);
+                            setEditingAddressId(null);
+                            setAddressFormError("");
+                          }}
+                          className="w-1/3 min-h-[44px] bg-[#FAF7F2] hover:bg-[#F3EDE2] text-[#4A423B] border border-[#E7DFD1] rounded-full font-bold cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          className="w-2/3 min-h-[44px] bg-[#6E1630] hover:bg-[#541024] text-white rounded-full font-bold uppercase tracking-wider cursor-pointer transition"
+                        >
+                          {editingAddressId ? "Update Address" : "Save Address"}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {savedAddresses.length === 0 && !isAddressFormOpen ? (
+                    <div className="text-center py-8 px-4 bg-white rounded-2xl border border-[#E7DFD1] space-y-2.5">
+                      <MapPin className="w-7 h-7 text-[#8C6D46] mx-auto" />
+                      <p className="text-xs font-bold text-[#1C1815]">
+                        No saved addresses yet
+                      </p>
+                      <p className="text-[11px] text-[#6B625A]">
+                        Add your Home or Office address for effortless 1-click checkout.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => openAddressForm()}
+                        className="min-h-[44px] px-5 bg-[#1C1815] hover:bg-[#6E1630] text-white rounded-full text-xs font-bold uppercase tracking-wider cursor-pointer transition"
+                      >
+                        + Add Your First Address
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {savedAddresses.map((addr) => (
+                        <div
+                          key={addr.id}
+                          className={`p-3.5 rounded-2xl border bg-white space-y-2.5 ${
+                            addr.isDefault
+                              ? "border-[#C69C53] ring-1 ring-[#C69C53]/30"
+                              : "border-[#E7DFD1]"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-[#F3EDE2] text-[#1C1815]">
+                                  {addr.label === "Home" ? (
+                                    <HomeIcon className="w-3 h-3 text-[#6E1630]" />
+                                  ) : addr.label === "Office" ? (
+                                    <Briefcase className="w-3 h-3 text-[#6E1630]" />
+                                  ) : (
+                                    <MapPin className="w-3 h-3 text-[#6E1630]" />
+                                  )}
+                                  {addr.label}
+                                </span>
+                                {addr.isDefault && (
+                                  <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF3] text-[#15803D] border border-[#BBF7D0]">
+                                    Default
+                                  </span>
+                                )}
+                              </div>
+                              <p className="font-bold text-xs text-[#1C1815]">
+                                {addr.receiverName} • +91 {addr.receiverPhone}
+                              </p>
+                              <p className="text-[11px] text-[#5A5149] leading-relaxed">
+                                {addr.address}, {addr.city} – {addr.pincode}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#EFE8DC]">
+                            {!addr.isDefault && (
+                              <button
+                                type="button"
+                                onClick={() => handleSetDefaultAddress(addr.id)}
+                                className="min-h-[44px] px-3 rounded-xl bg-[#FAF7F2] hover:bg-[#F3EDE2] border border-[#E7DFD1] text-[11px] font-bold text-[#1C1815] cursor-pointer transition"
+                              >
+                                Set as Default
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => openAddressForm(addr)}
+                              className="min-h-[44px] px-3 rounded-xl bg-[#FAF7F2] hover:bg-[#F3EDE2] border border-[#E7DFD1] text-[11px] font-bold text-[#6E1630] cursor-pointer transition inline-flex items-center gap-1"
+                            >
+                              <Edit3 className="w-3 h-3" /> Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteAddress(addr.id)}
+                              className="min-h-[44px] px-3 rounded-xl bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] text-[11px] font-bold text-[#B91C1C] cursor-pointer transition inline-flex items-center gap-1"
+                            >
+                              <Trash2 className="w-3 h-3" /> Delete
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
