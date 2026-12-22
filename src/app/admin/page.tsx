@@ -22,8 +22,11 @@ import {
   CheckCircle,
   AlertCircle,
   Plus,
+  Minus,
   Edit3,
   Trash2,
+  Copy,
+  Check,
   Package,
   IndianRupee,
   Clock,
@@ -165,6 +168,7 @@ function formatOrderDate(
 
 interface OrderItemParsed {
   id?: string | number;
+  product_id?: string | number;
   title: string;
   price: number;
   quantity: number;
@@ -184,18 +188,85 @@ function parseOrderItems(rawItems: unknown): OrderItemParsed[] {
   if (!Array.isArray(list)) return [];
   return list
     .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === "object"))
-    .map((entry) => ({
-      id: (entry.id as string | number | undefined) ?? undefined,
-      title: String(entry.title || entry.name || "Fine Jewellery Piece"),
-      price: Number(entry.price) || 0,
-      quantity: Math.max(1, Number(entry.quantity) || 1),
-      image_url:
-        typeof entry.image_url === "string"
-          ? entry.image_url
-          : typeof entry.image === "string"
-          ? entry.image
-          : undefined,
-    }));
+    .map((entry) => {
+      const candidateImg = [
+        entry.image_url,
+        entry.image,
+        entry.img,
+        entry.thumbnail,
+      ].find((val) => typeof val === "string" && val.trim().length > 0);
+      return {
+        id: (entry.id as string | number | undefined) ?? undefined,
+        product_id:
+          (entry.product_id as string | number | undefined) ?? undefined,
+        title: String(entry.title || entry.name || "Fine Jewellery Piece"),
+        price: Number(entry.price) || 0,
+        quantity: Math.max(1, Number(entry.quantity) || 1),
+        image_url:
+          typeof candidateImg === "string" ? candidateImg.trim() : undefined,
+      };
+    });
+}
+
+function getSafeImageUrl(url?: string | null): string | null {
+  if (typeof url !== "string") return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (
+    /^https?:\/\//i.test(trimmed) ||
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("data:image/")
+  ) {
+    return trimmed;
+  }
+  return null;
+}
+
+function resolveOrderItemImage(
+  item: OrderItemParsed,
+  catalogProducts: AdminProduct[]
+): string {
+  const directImg = getSafeImageUrl(item.image_url);
+  if (directImg) return directImg;
+
+  const itemId = item.product_id ?? item.id;
+  if (itemId !== undefined && itemId !== null && String(itemId).trim() !== "") {
+    const idMatch = catalogProducts.find(
+      (p) => String(p.id) === String(itemId)
+    );
+    const idImg = getSafeImageUrl(idMatch?.image_url || idMatch?.image);
+    if (idImg) return idImg;
+  }
+
+  const normalizedTitle = item.title.trim().toLowerCase();
+  if (normalizedTitle) {
+    const exactMatch = catalogProducts.find((p) => {
+      const pName = String(p.name || p.title || "")
+        .trim()
+        .toLowerCase();
+      return pName === normalizedTitle;
+    });
+    const exactImg = getSafeImageUrl(exactMatch?.image_url || exactMatch?.image);
+    if (exactImg) return exactImg;
+
+    if (normalizedTitle.length >= 4) {
+      const partialMatch = catalogProducts.find((p) => {
+        const pName = String(p.name || p.title || "")
+          .trim()
+          .toLowerCase();
+        return (
+          pName.length >= 4 &&
+          (pName.includes(normalizedTitle) || normalizedTitle.includes(pName))
+        );
+      });
+      const partialImg = getSafeImageUrl(
+        partialMatch?.image_url || partialMatch?.image
+      );
+      if (partialImg) return partialImg;
+    }
+  }
+
+  return DEFAULT_JEWEL_IMAGE;
 }
 
 function isPrepaidOrder(paymentMethod?: string | null): boolean {
@@ -313,26 +384,39 @@ export default function AdminDashboard() {
   const [pCategory, setPCategory] = useState("Necklaces");
   const [pImage, setPImage] = useState("");
   const [pDescription, setPDescription] = useState("");
+  const [pImageError, setPImageError] = useState(false);
   const [isSavingProduct, setIsSavingProduct] = useState(false);
   const [isUploadingProductImage, setIsUploadingProductImage] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Catalog Search, Filters & Inline Stock Loading
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [catalogCategoryFilter, setCatalogCategoryFilter] = useState("All");
+  const [stockStatusFilter, setStockStatusFilter] = useState<
+    "All" | "InStock" | "LowStock" | "OutOfStock"
+  >("All");
+  const [updatingStockId, setUpdatingStockId] = useState<RecordId | null>(null);
+
   // Coupon Modal State
   const [isCouponModalOpen, setIsCouponModalOpen] = useState(false);
+  const [editingCoupon, setEditingCoupon] = useState<AdminCoupon | null>(null);
   const [cCode, setCCode] = useState("");
   const [cDiscount, setCDiscount] = useState("");
   const [cMinOrder, setCMinOrder] = useState("");
   const [cType, setCType] = useState<"percent" | "flat">("percent");
   const [isSavingCoupon, setIsSavingCoupon] = useState(false);
+  const [copiedCouponId, setCopiedCouponId] = useState<RecordId | null>(null);
 
   // Banner Modal State
   const [isBannerModalOpen, setIsBannerModalOpen] = useState(false);
+  const [editingBanner, setEditingBanner] = useState<AdminBanner | null>(null);
   const [bTitle, setBTitle] = useState("");
   const [bSubtitle, setBSubtitle] = useState("");
   const [bDescription, setBDescription] = useState("");
   const [bTag, setBTag] = useState("Festive Special");
   const [bCategoryTarget, setBCategoryTarget] = useState("Necklaces");
   const [bImageUrl, setBImageUrl] = useState("");
+  const [bImageError, setBImageError] = useState(false);
   const [isSavingBanner, setIsSavingBanner] = useState(false);
   const [isUploadingBannerImage, setIsUploadingBannerImage] = useState(false);
   const bannerFileInputRef = useRef<HTMLInputElement>(null);
@@ -410,6 +494,7 @@ export default function AdminDashboard() {
 
           if (isAuthorized) {
             setIsAdmin(true);
+            setAuthChecking(false);
             await fetchData();
           } else {
             setIsAdmin(false);
@@ -517,6 +602,7 @@ export default function AdminDashboard() {
       const url = await uploadToSupabaseStorage(file, "products");
       if (url) {
         setPImage(url);
+        setPImageError(false);
         showToast("Product photo uploaded.", "success");
       }
     } finally {
@@ -536,6 +622,7 @@ export default function AdminDashboard() {
       const url = await uploadToSupabaseStorage(file, "banners");
       if (url) {
         setBImageUrl(url);
+        setBImageError(false);
         showToast("Banner image uploaded.", "success");
       }
     } finally {
@@ -545,6 +632,7 @@ export default function AdminDashboard() {
   };
 
   const handleOpenProductModal = (prod: AdminProduct | null = null) => {
+    setPImageError(false);
     if (prod) {
       setEditingProduct(prod);
       setPName(prod.name || prod.title || "");
@@ -685,6 +773,56 @@ export default function AdminDashboard() {
     }
   };
 
+  const adjustProductStock = async (prod: AdminProduct, delta: number) => {
+    const isCurrentlyIn =
+      prod.in_stock === true ||
+      prod.is_in_stock === true ||
+      (prod.stock !== undefined &&
+        prod.stock !== null &&
+        Number(prod.stock) > 0);
+    const currentStock = isCurrentlyIn ? Number(prod.stock ?? 10) : 0;
+    const newStock = Math.max(0, currentStock + delta);
+    if (newStock === currentStock) return;
+    const newInStock = newStock > 0;
+
+    setUpdatingStockId(prod.id);
+    setProducts((prev) =>
+      prev.map((p) =>
+        p.id === prod.id
+          ? {
+              ...p,
+              stock: newStock,
+              in_stock: newInStock,
+              is_in_stock: newInStock,
+            }
+          : p
+      )
+    );
+
+    try {
+      const { error } = await supabase
+        .from("products")
+        .update({
+          stock: newStock,
+          in_stock: newInStock,
+          is_in_stock: newInStock,
+        })
+        .eq("id", prod.id);
+
+      if (error) {
+        showToast("Failed to update stock: " + error.message, "error");
+        fetchData();
+      } else {
+        showToast(
+          `${prod.name || prod.title || "Product"} stock → ${newStock}`,
+          "success"
+        );
+      }
+    } finally {
+      setUpdatingStockId(null);
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!confirmDelete) return;
     setIsDeletingItem(true);
@@ -732,6 +870,47 @@ export default function AdminDashboard() {
     setCCode(code);
   };
 
+  const handleCopyCouponCode = async (coupon: AdminCoupon) => {
+    try {
+      await navigator.clipboard.writeText(coupon.code);
+      setCopiedCouponId(coupon.id);
+      showToast(`Copied ${coupon.code} to clipboard.`, "success");
+      setTimeout(() => {
+        setCopiedCouponId((prev) => (prev === coupon.id ? null : prev));
+      }, 1800);
+    } catch {
+      showToast("Could not copy coupon code.", "error");
+    }
+  };
+
+  const handleOpenCouponModal = (coupon: AdminCoupon | null = null) => {
+    if (coupon) {
+      setEditingCoupon(coupon);
+      setCCode(coupon.code || "");
+      const isPercent =
+        coupon.discount_type === "percentage" ||
+        coupon.discount_type === "percent" ||
+        Number(coupon.discount_percent || 0) > 0;
+      setCType(isPercent ? "percent" : "flat");
+      const val =
+        coupon.discount_value ??
+        coupon.discount_percent ??
+        coupon.discount_amount ??
+        coupon.discount ??
+        "";
+      setCDiscount(val !== null && val !== undefined ? String(val) : "");
+      const minOrd = coupon.min_order_amount ?? coupon.min_order_value ?? 0;
+      setCMinOrder(Number(minOrd) > 0 ? String(minOrd) : "");
+    } else {
+      setEditingCoupon(null);
+      setCCode("");
+      setCType("percent");
+      setCDiscount("");
+      setCMinOrder("");
+    }
+    setIsCouponModalOpen(true);
+  };
+
   const handleSaveCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanCode = cCode.trim().toUpperCase();
@@ -754,30 +933,76 @@ export default function AdminDashboard() {
     };
 
     try {
-      const { data, error } = await supabase
-        .from("coupons")
-        .insert([payload])
-        .select();
+      if (editingCoupon?.id) {
+        setCoupons((prev) =>
+          prev.map((c) =>
+            c.id === editingCoupon.id ? ({ ...c, ...payload } as AdminCoupon) : c
+          )
+        );
+        const { error } = await supabase
+          .from("coupons")
+          .update(payload)
+          .eq("id", editingCoupon.id);
 
-      if (error) {
-        showToast("Coupon creation failed: " + error.message, "error");
-      } else if (data && data[0]) {
-        setCoupons((prev) => [data[0], ...prev]);
-        setIsCouponModalOpen(false);
-        setCCode("");
-        setCDiscount("");
-        setCMinOrder("");
-        showToast(`Coupon ${cleanCode} created!`, "success");
+        if (error) {
+          showToast("Coupon update failed: " + error.message, "error");
+          fetchData();
+        } else {
+          setIsCouponModalOpen(false);
+          setEditingCoupon(null);
+          setCCode("");
+          setCDiscount("");
+          setCMinOrder("");
+          showToast(`Coupon ${cleanCode} updated!`, "success");
+        }
       } else {
-        await fetchData();
-        setIsCouponModalOpen(false);
-        showToast(`Coupon ${cleanCode} created!`, "success");
+        const { data, error } = await supabase
+          .from("coupons")
+          .insert([payload])
+          .select();
+
+        if (error) {
+          showToast("Coupon creation failed: " + error.message, "error");
+        } else if (data && data[0]) {
+          setCoupons((prev) => [data[0], ...prev]);
+          setIsCouponModalOpen(false);
+          setCCode("");
+          setCDiscount("");
+          setCMinOrder("");
+          showToast(`Coupon ${cleanCode} created!`, "success");
+        } else {
+          await fetchData();
+          setIsCouponModalOpen(false);
+          showToast(`Coupon ${cleanCode} created!`, "success");
+        }
       }
     } catch (err: unknown) {
       showToast("Error saving coupon: " + getErrorMessage(err), "error");
     } finally {
       setIsSavingCoupon(false);
     }
+  };
+
+  const handleOpenBannerModal = (banner: AdminBanner | null = null) => {
+    setBImageError(false);
+    if (banner) {
+      setEditingBanner(banner);
+      setBTitle(banner.title || "");
+      setBSubtitle(banner.subtitle || "");
+      setBDescription(banner.description || "");
+      setBTag(banner.tag || "Festive Special");
+      setBCategoryTarget(banner.category_target || "Necklaces");
+      setBImageUrl(banner.image_url || "");
+    } else {
+      setEditingBanner(null);
+      setBTitle("");
+      setBSubtitle("");
+      setBDescription("");
+      setBTag("Festive Special");
+      setBCategoryTarget("Necklaces");
+      setBImageUrl("");
+    }
+    setIsBannerModalOpen(true);
   };
 
   const handleSaveBanner = async (e: React.FormEvent) => {
@@ -799,24 +1024,49 @@ export default function AdminDashboard() {
     };
 
     try {
-      const { data, error } = await supabase
-        .from("banners")
-        .insert([payload])
-        .select();
-      if (error) {
-        showToast("Banner creation failed: " + error.message, "error");
-      } else if (data && data[0]) {
-        setBanners((prev) => [data[0], ...prev]);
-        setIsBannerModalOpen(false);
-        setBTitle("");
-        setBSubtitle("");
-        setBDescription("");
-        setBImageUrl("");
-        showToast("Hero banner published!", "success");
+      if (editingBanner?.id) {
+        setBanners((prev) =>
+          prev.map((b) =>
+            b.id === editingBanner.id ? ({ ...b, ...payload } as AdminBanner) : b
+          )
+        );
+        const { error } = await supabase
+          .from("banners")
+          .update(payload)
+          .eq("id", editingBanner.id);
+
+        if (error) {
+          showToast("Banner update failed: " + error.message, "error");
+          fetchData();
+        } else {
+          setIsBannerModalOpen(false);
+          setEditingBanner(null);
+          setBTitle("");
+          setBSubtitle("");
+          setBDescription("");
+          setBImageUrl("");
+          showToast("Hero banner updated!", "success");
+        }
       } else {
-        await fetchData();
-        setIsBannerModalOpen(false);
-        showToast("Hero banner published!", "success");
+        const { data, error } = await supabase
+          .from("banners")
+          .insert([payload])
+          .select();
+        if (error) {
+          showToast("Banner creation failed: " + error.message, "error");
+        } else if (data && data[0]) {
+          setBanners((prev) => [data[0], ...prev]);
+          setIsBannerModalOpen(false);
+          setBTitle("");
+          setBSubtitle("");
+          setBDescription("");
+          setBImageUrl("");
+          showToast("Hero banner published!", "success");
+        } else {
+          await fetchData();
+          setIsBannerModalOpen(false);
+          showToast("Hero banner published!", "success");
+        }
       }
     } catch (err: unknown) {
       showToast("Error saving banner: " + getErrorMessage(err), "error");
@@ -1057,6 +1307,39 @@ export default function AdminDashboard() {
       return matchesStatus && matchesPayment && matchesDate && matchesSearch;
     });
   }, [orders, orderFilter, paymentFilter, dateFilter, searchQuery]);
+
+  // Filtered Catalog Products (Search + Category + Stock Status)
+  const filteredProducts = useMemo(() => {
+    const q = catalogSearch.trim().toLowerCase();
+    return products.filter((p) => {
+      const title = String(p.name || p.title || "").toLowerCase();
+      const cat = String(p.category || "").toLowerCase();
+      const desc = String(p.description || "").toLowerCase();
+      const matchesSearch =
+        !q || title.includes(q) || cat.includes(q) || desc.includes(q);
+
+      const matchesCategory =
+        catalogCategoryFilter === "All" ||
+        cat === catalogCategoryFilter.toLowerCase();
+
+      const isCurrentlyIn =
+        p.in_stock === true ||
+        p.is_in_stock === true ||
+        (p.stock !== undefined && p.stock !== null && Number(p.stock) > 0);
+      const stockCount = isCurrentlyIn ? Number(p.stock ?? 10) : 0;
+
+      let matchesStock = true;
+      if (stockStatusFilter === "InStock") {
+        matchesStock = isCurrentlyIn && stockCount > 0;
+      } else if (stockStatusFilter === "LowStock") {
+        matchesStock = stockCount <= 5;
+      } else if (stockStatusFilter === "OutOfStock") {
+        matchesStock = !isCurrentlyIn || stockCount === 0;
+      }
+
+      return matchesSearch && matchesCategory && matchesStock;
+    });
+  }, [products, catalogSearch, catalogCategoryFilter, stockStatusFilter]);
 
   const handleExportCsv = () => {
     if (filteredOrders.length === 0) {
@@ -1318,30 +1601,6 @@ export default function AdminDashboard() {
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={fetchData}
-            className="min-h-[44px] px-3 rounded-xl bg-white hover:bg-[#F3EDE2] border border-[#E2D8C8] text-xs font-bold text-[#1C1815] flex items-center justify-center gap-1.5 cursor-pointer transition"
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 text-[#6E1630] ${
-                isSyncing ? "animate-spin" : ""
-              }`}
-            />
-            <span>Refresh</span>
-          </button>
-          <a
-            href="/"
-            target="_blank"
-            rel="noreferrer"
-            className="min-h-[44px] px-3 rounded-xl bg-white hover:bg-[#F3EDE2] border border-[#E2D8C8] text-xs font-bold text-[#1C1815] flex items-center justify-center gap-1.5 transition"
-          >
-            <span>Store</span>
-            <ExternalLink className="w-3.5 h-3.5 text-[#8C6D46]" />
-          </a>
-        </div>
-
         <button
           type="button"
           onClick={handleLogout}
@@ -1492,10 +1751,23 @@ export default function AdminDashboard() {
               </div>
               <button
                 type="button"
-                onClick={() => setActiveTab("catalog")}
+                onClick={() => {
+                  if (activeTab === "catalog") {
+                    setStockStatusFilter((prev) =>
+                      prev === "LowStock" ? "All" : "LowStock"
+                    );
+                    setCatalogCategoryFilter("All");
+                  } else {
+                    setActiveTab("catalog");
+                  }
+                }}
                 className="min-h-[44px] bg-[#FAF7F2] hover:bg-[#C69C53] text-[#1C1815] text-xs font-bold uppercase tracking-wider px-5 rounded-full shadow transition shrink-0 cursor-pointer"
               >
-                Manage Catalog →
+                {activeTab === "catalog"
+                  ? stockStatusFilter === "LowStock"
+                    ? "Show All Stock"
+                    : "Filter Low Stock"
+                  : "Manage Catalog →"}
               </button>
             </div>
           )}
@@ -1600,7 +1872,11 @@ export default function AdminDashboard() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setActiveTab("catalog")}
+                  onClick={() => {
+                    setActiveTab("catalog");
+                    setStockStatusFilter("LowStock");
+                    setCatalogCategoryFilter("All");
+                  }}
                   className="text-[#6E1630] font-bold hover:underline cursor-pointer"
                 >
                   Restock
@@ -1780,6 +2056,48 @@ export default function AdminDashboard() {
                               </span>
                             )}
                           </div>
+
+                          {/* Product Thumbnails & Primary Item Preview */}
+                          {parsedItems.length > 0 && (
+                            <div className="flex items-center gap-2.5 pt-0.5">
+                              <div className="flex items-center -space-x-2 shrink-0">
+                                {parsedItems.slice(0, 3).map((item, idx) => (
+                                  <img
+                                    key={`${order.id}-thumb-${idx}`}
+                                    src={resolveOrderItemImage(item, products)}
+                                    alt={item.title}
+                                    onError={(e) => {
+                                      if (
+                                        e.currentTarget.src !==
+                                        DEFAULT_JEWEL_IMAGE
+                                      ) {
+                                        e.currentTarget.src =
+                                          DEFAULT_JEWEL_IMAGE;
+                                      }
+                                    }}
+                                    className="w-10 h-10 rounded-xl object-cover border-2 border-white ring-1 ring-[#E7DFD1] bg-[#F3EDE2]"
+                                  />
+                                ))}
+                                {parsedItems.length > 3 && (
+                                  <span className="w-10 h-10 rounded-xl bg-[#F3EDE2] text-[#6E1630] border-2 border-white ring-1 ring-[#E7DFD1] text-[11px] font-bold flex items-center justify-center">
+                                    +{parsedItems.length - 3}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-[#1C1815] truncate">
+                                  {parsedItems[0].title}
+                                  {parsedItems.length > 1
+                                    ? ` + ${parsedItems.length - 1} more`
+                                    : ""}
+                                </p>
+                                <p className="text-[11px] text-[#6B625A]">
+                                  Qty {parsedItems[0].quantity} · ₹
+                                  {parsedItems[0].price.toLocaleString("en-IN")}
+                                </p>
+                              </div>
+                            </div>
+                          )}
 
                           <div className="text-xs text-[#5A5149] leading-relaxed truncate max-w-2xl">
                             {order.address
@@ -1967,111 +2285,243 @@ export default function AdminDashboard() {
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                {products.map((p) => {
-                  const isCurrentlyIn =
-                    p.in_stock === true ||
-                    p.is_in_stock === true ||
-                    (p.stock !== undefined &&
-                      p.stock !== null &&
-                      Number(p.stock) > 0);
-                  const stockCount = isCurrentlyIn ? Number(p.stock ?? 10) : 0;
+              {/* Catalog Search, Category & Stock Status Filters */}
+              <div className="bg-white rounded-3xl border border-[#E7DFD1] p-4 sm:p-5 space-y-3.5 shadow-2xs">
+                <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+                  <div className="relative flex-1 max-w-md">
+                    <Search className="w-4 h-4 text-[#8C8177] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      placeholder="Search product name, category, description..."
+                      value={catalogSearch}
+                      onChange={(e) => setCatalogSearch(e.target.value)}
+                      className="w-full min-h-[44px] pl-10 pr-4 py-2 text-sm bg-[#FAF7F2] border border-[#E7DFD1] rounded-xl text-[#1C1815] focus:outline-none focus:border-[#6E1630]"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                    {(
+                      [
+                        { id: "All", label: "All Stock" },
+                        { id: "InStock", label: "In Stock" },
+                        { id: "LowStock", label: "Low Stock ≤ 5" },
+                        { id: "OutOfStock", label: "Out of Stock" },
+                      ] as const
+                    ).map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => setStockStatusFilter(st.id)}
+                        className={`min-h-[40px] px-3.5 rounded-full text-xs font-bold whitespace-nowrap transition border cursor-pointer shrink-0 ${
+                          stockStatusFilter === st.id
+                            ? "bg-[#1C1815] text-[#FAF7F2] border-[#1C1815]"
+                            : "bg-[#FAF7F2] text-[#4A423B] border-[#E7DFD1] hover:border-[#C69C53]"
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-                  return (
-                    <div
-                      key={p.id}
-                      className="bg-white rounded-2xl border border-[#E7DFD1] p-4 shadow-2xs flex flex-col justify-between"
-                    >
-                      <div>
-                        <div className="w-full h-48 bg-[#F3EDE2] rounded-xl overflow-hidden mb-3 relative group border border-[#EFE8DC]">
-                          <img
-                            src={
-                              p.image_url || p.image || DEFAULT_JEWEL_IMAGE
-                            }
-                            alt={p.name || p.title || "Jewellery"}
-                            className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-                          />
-                          <span className="absolute top-2 left-2 bg-white/95 backdrop-blur-xs text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase text-[#6E1630] border border-[#E7DFD1]">
-                            {p.category || "Jewellery"}
-                          </span>
-                          <span
-                            className={`absolute top-2 right-2 text-[10px] font-bold px-2.5 py-0.5 rounded-full shadow-xs ${
-                              isCurrentlyIn
-                                ? stockCount <= 5
-                                  ? "bg-amber-600 text-white"
-                                  : "bg-emerald-600 text-white"
-                                : "bg-rose-600 text-white"
-                            }`}
-                          >
-                            {isCurrentlyIn
-                              ? stockCount <= 5
-                                ? `LOW (${stockCount})`
-                                : "IN STOCK"
-                              : "OUT OF STOCK"}
-                          </span>
-                        </div>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                    {["All", "Necklaces", "Rings", "Bracelets", "Earrings"].map(
+                      (cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setCatalogCategoryFilter(cat)}
+                          className={`min-h-[40px] px-4 rounded-full text-xs font-bold whitespace-nowrap transition border cursor-pointer shrink-0 ${
+                            catalogCategoryFilter === cat
+                              ? "bg-[#6E1630] text-white border-[#6E1630] shadow-xs"
+                              : "bg-[#FAF7F2] text-[#4A423B] border-[#E7DFD1] hover:border-[#C69C53]"
+                          }`}
+                        >
+                          {cat}
+                        </button>
+                      )
+                    )}
+                  </div>
 
-                        <h3 className="font-semibold text-sm text-[#1C1815] line-clamp-1">
-                          {p.name || p.title}
-                        </h3>
-                        <div className="flex items-baseline gap-2 mt-1">
-                          <span className="font-serif font-bold text-base text-[#1C1815]">
-                            ₹{p.price}
-                          </span>
-                          {(Number(p.mrp || 0) > Number(p.price) ||
-                            Number(p.original_price || 0) > Number(p.price)) && (
-                            <span className="text-xs text-[#8D837A] line-through">
-                              ₹{p.mrp || p.original_price}
+                  <div className="flex items-center gap-3 text-xs text-[#6B625A]">
+                    <span>
+                      Showing{" "}
+                      <strong className="text-[#1C1815]">
+                        {filteredProducts.length}
+                      </strong>{" "}
+                      of {products.length} products
+                    </span>
+                    {(catalogSearch ||
+                      catalogCategoryFilter !== "All" ||
+                      stockStatusFilter !== "All") && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCatalogSearch("");
+                          setCatalogCategoryFilter("All");
+                          setStockStatusFilter("All");
+                        }}
+                        className="text-[#6E1630] font-bold hover:underline cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {filteredProducts.length === 0 ? (
+                <div className="bg-white rounded-3xl border border-[#E7DFD1] p-12 text-center text-[#6B625A] text-sm space-y-3">
+                  <p>No jewellery pieces match your current catalog filters.</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCatalogSearch("");
+                      setCatalogCategoryFilter("All");
+                      setStockStatusFilter("All");
+                    }}
+                    className="min-h-[44px] px-5 rounded-full bg-[#FAF7F2] border border-[#E7DFD1] text-xs font-bold text-[#6E1630] cursor-pointer"
+                  >
+                    Show All Products
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                  {filteredProducts.map((p) => {
+                    const isCurrentlyIn =
+                      p.in_stock === true ||
+                      p.is_in_stock === true ||
+                      (p.stock !== undefined &&
+                        p.stock !== null &&
+                        Number(p.stock) > 0);
+                    const stockCount = isCurrentlyIn ? Number(p.stock ?? 10) : 0;
+                    const isUpdatingThis = updatingStockId === p.id;
+                    const productTitle = p.name || p.title || "Jewellery";
+
+                    return (
+                      <div
+                        key={p.id}
+                        className="bg-white rounded-2xl border border-[#E7DFD1] p-4 shadow-2xs flex flex-col justify-between"
+                      >
+                        <div>
+                          <div className="w-full h-48 bg-[#F3EDE2] rounded-xl overflow-hidden mb-3 relative group border border-[#EFE8DC]">
+                            <img
+                              src={
+                                getSafeImageUrl(p.image_url || p.image) ||
+                                DEFAULT_JEWEL_IMAGE
+                              }
+                              alt={productTitle}
+                              onError={(e) => {
+                                if (e.currentTarget.src !== DEFAULT_JEWEL_IMAGE) {
+                                  e.currentTarget.src = DEFAULT_JEWEL_IMAGE;
+                                }
+                              }}
+                              className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                            />
+                            <span className="absolute top-2 left-2 bg-white/95 backdrop-blur-xs text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase text-[#6E1630] border border-[#E7DFD1]">
+                              {p.category || "Jewellery"}
                             </span>
-                          )}
+                            <span
+                              className={`absolute top-2 right-2 text-[10px] font-bold px-2.5 py-0.5 rounded-full shadow-xs ${
+                                isCurrentlyIn
+                                  ? stockCount <= 5
+                                    ? "bg-amber-600 text-white"
+                                    : "bg-emerald-600 text-white"
+                                  : "bg-rose-600 text-white"
+                              }`}
+                            >
+                              {isCurrentlyIn
+                                ? stockCount <= 5
+                                  ? `LOW (${stockCount})`
+                                  : "IN STOCK"
+                                : "OUT OF STOCK"}
+                            </span>
+                          </div>
+
+                          <h3 className="font-semibold text-sm text-[#1C1815] line-clamp-1">
+                            {productTitle}
+                          </h3>
+                          <div className="flex items-baseline gap-2 mt-1">
+                            <span className="font-serif font-bold text-base text-[#1C1815]">
+                              ₹{p.price}
+                            </span>
+                            {(Number(p.mrp || 0) > Number(p.price) ||
+                              Number(p.original_price || 0) > Number(p.price)) && (
+                              <span className="text-xs text-[#8D837A] line-through">
+                                ₹{p.mrp || p.original_price}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Inline Quick Stock Controls (- / +) + Toggle */}
+                          <div className="mt-3 flex items-center justify-between gap-2 bg-[#FAF7F2] px-2.5 py-2 rounded-xl border border-[#EFE8DC]">
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                aria-label={`Decrease stock for ${productTitle}`}
+                                disabled={isUpdatingThis || stockCount <= 0}
+                                onClick={() => adjustProductStock(p, -1)}
+                                className="w-9 h-9 rounded-lg bg-white hover:bg-[#F3EDE2] border border-[#E2D8C8] flex items-center justify-center text-[#1C1815] disabled:opacity-40 cursor-pointer transition"
+                              >
+                                <Minus className="w-3.5 h-3.5" />
+                              </button>
+                              <span className="min-w-[42px] text-center text-xs font-bold text-[#1C1815]">
+                                {isUpdatingThis ? "..." : stockCount}
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={`Increase stock for ${productTitle}`}
+                                disabled={isUpdatingThis}
+                                onClick={() => adjustProductStock(p, 1)}
+                                className="w-9 h-9 rounded-lg bg-white hover:bg-[#F3EDE2] border border-[#E2D8C8] flex items-center justify-center text-[#1C1815] disabled:opacity-40 cursor-pointer transition"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={isUpdatingThis}
+                              onClick={() => toggleStockStatus(p)}
+                              className={`min-h-[36px] text-[11px] font-bold px-2.5 py-1 rounded-lg transition cursor-pointer disabled:opacity-50 ${
+                                isCurrentlyIn
+                                  ? "bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200"
+                                  : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200"
+                              }`}
+                            >
+                              {isCurrentlyIn ? "Mark Out" : "Mark In"}
+                            </button>
+                          </div>
                         </div>
 
-                        <div className="mt-3 flex items-center justify-between bg-[#FAF7F2] px-3 py-2 rounded-xl border border-[#EFE8DC]">
-                          <span className="text-xs text-[#5A5149] font-semibold">
-                            Stock: {stockCount}
-                          </span>
+                        <div className="flex items-center gap-2 mt-4 pt-3 border-t border-[#EFE8DC]">
                           <button
                             type="button"
-                            onClick={() => toggleStockStatus(p)}
-                            className={`min-h-[36px] text-xs font-bold px-3 py-1 rounded-lg transition cursor-pointer ${
-                              isCurrentlyIn
-                                ? "bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200"
-                                : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200"
-                            }`}
+                            onClick={() => handleOpenProductModal(p)}
+                            className="flex-1 min-h-[44px] py-1.5 text-xs font-bold bg-[#FAF7F2] hover:bg-[#F3EDE2] text-[#1C1815] border border-[#E7DFD1] rounded-xl transition cursor-pointer inline-flex items-center justify-center gap-1"
                           >
-                            {isCurrentlyIn ? "Mark Out" : "Mark In Stock"}
+                            <Edit3 className="w-3.5 h-3.5 text-[#8C6D46]" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmDelete({
+                                kind: "product",
+                                id: p.id,
+                                label: p.name || p.title || "this product",
+                              })
+                            }
+                            className="min-h-[44px] py-1.5 px-3.5 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition cursor-pointer inline-flex items-center justify-center gap-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Delete</span>
                           </button>
                         </div>
                       </div>
-
-                      <div className="flex items-center gap-2 mt-4 pt-3 border-t border-[#EFE8DC]">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenProductModal(p)}
-                          className="flex-1 min-h-[44px] py-1.5 text-xs font-bold bg-[#FAF7F2] hover:bg-[#F3EDE2] text-[#1C1815] border border-[#E7DFD1] rounded-xl transition cursor-pointer inline-flex items-center justify-center gap-1"
-                        >
-                          <Edit3 className="w-3.5 h-3.5 text-[#8C6D46]" />
-                          <span>Edit</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setConfirmDelete({
-                              kind: "product",
-                              id: p.id,
-                              label: p.name || p.title || "this product",
-                            })
-                          }
-                          className="min-h-[44px] py-1.5 px-3.5 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition cursor-pointer inline-flex items-center justify-center gap-1"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Delete</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </section>
           )}
 
@@ -2090,7 +2540,7 @@ export default function AdminDashboard() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setIsCouponModalOpen(true)}
+                  onClick={() => handleOpenCouponModal(null)}
                   className="min-h-[44px] bg-[#6E1630] hover:bg-[#541024] text-white px-5 rounded-full text-xs sm:text-sm font-bold transition shadow-sm flex items-center gap-2 cursor-pointer"
                 >
                   <Plus className="w-4 h-4 text-[#E7D6B7]" />
@@ -2105,59 +2555,104 @@ export default function AdminDashboard() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {coupons.map((c) => (
-                    <div
-                      key={c.id}
-                      className="bg-white rounded-2xl border border-[#E7DFD1] p-5 shadow-2xs flex flex-col justify-between"
-                    >
-                      <div>
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono text-base font-bold bg-[#FAF7F2] text-[#6E1630] border border-[#E2D6C3] px-3 py-1 rounded-xl">
-                            {c.code}
-                          </span>
-                          <span className="text-xs text-emerald-700 font-bold bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
-                            Active
-                          </span>
+                  {coupons.map((c) => {
+                    const isPct =
+                      c.discount_type === "percentage" ||
+                      c.discount_type === "percent" ||
+                      Number(c.discount_percent || 0) > 0;
+                    const displayVal =
+                      c.discount_value ??
+                      c.discount_percent ??
+                      c.discount_amount ??
+                      c.discount ??
+                      0;
+                    const minOrderVal = Number(
+                      c.min_order_amount ?? c.min_order_value ?? 0
+                    );
+                    const isCopied = copiedCouponId === c.id;
+
+                    return (
+                      <div
+                        key={c.id}
+                        className="bg-white rounded-2xl border border-[#E7DFD1] p-5 shadow-2xs flex flex-col justify-between"
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="font-mono text-base font-bold bg-[#FAF7F2] text-[#6E1630] border border-[#E2D6C3] px-3 py-1 rounded-xl truncate">
+                                {c.code}
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={`Copy coupon ${c.code}`}
+                                onClick={() => handleCopyCouponCode(c)}
+                                className="min-h-[36px] px-2.5 rounded-xl bg-[#FAF7F2] hover:bg-[#F3EDE2] border border-[#E7DFD1] text-[11px] font-bold text-[#1C1815] inline-flex items-center gap-1 cursor-pointer transition shrink-0"
+                              >
+                                {isCopied ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                    <span className="text-emerald-700">
+                                      Copied
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3.5 h-3.5 text-[#8C6D46]" />
+                                    <span>Copy</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                            <span className="text-xs text-emerald-700 font-bold bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full shrink-0">
+                              Active
+                            </span>
+                          </div>
+
+                          <p className="text-lg font-serif font-bold text-[#1C1815] mt-3">
+                            {isPct
+                              ? `${displayVal}% OFF`
+                              : `₹${displayVal} Flat OFF`}
+                          </p>
+
+                          {minOrderVal > 0 && (
+                            <p className="text-xs text-[#6B625A] mt-1">
+                              Min. order: ₹{minOrderVal.toLocaleString("en-IN")}
+                            </p>
+                          )}
                         </div>
 
-                        <p className="text-lg font-serif font-bold text-[#1C1815] mt-3">
-                          {c.discount_percent
-                            ? `${c.discount_percent}% OFF`
-                            : `₹${
-                                c.discount_amount ||
-                                c.discount ||
-                                c.discount_value
-                              } Flat OFF`}
-                        </p>
-
-                        {Number(c.min_order_amount || 0) > 0 && (
-                          <p className="text-xs text-[#6B625A] mt-1">
-                            Min. order: ₹{c.min_order_amount}
-                          </p>
-                        )}
+                        <div className="mt-4 pt-3 border-t border-[#EFE8DC] flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-[#8C8177]">
+                            ID: #{c.id?.toString().slice(0, 6)}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenCouponModal(c)}
+                              className="min-h-[44px] text-xs font-bold text-[#1C1815] bg-[#FAF7F2] hover:bg-[#F3EDE2] border border-[#E7DFD1] px-3 rounded-xl transition cursor-pointer inline-flex items-center gap-1"
+                            >
+                              <Edit3 className="w-3.5 h-3.5 text-[#8C6D46]" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConfirmDelete({
+                                  kind: "coupon",
+                                  id: c.id,
+                                  label: `coupon ${c.code}`,
+                                })
+                              }
+                              className="min-h-[44px] text-xs font-bold text-rose-700 hover:bg-rose-50 px-3 rounded-xl transition cursor-pointer inline-flex items-center gap-1"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Delete</span>
+                            </button>
+                          </div>
+                        </div>
                       </div>
-
-                      <div className="mt-4 pt-3 border-t border-[#EFE8DC] flex items-center justify-between">
-                        <span className="text-[11px] text-[#8C8177]">
-                          ID: #{c.id?.toString().slice(0, 6)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setConfirmDelete({
-                              kind: "coupon",
-                              id: c.id,
-                              label: `coupon ${c.code}`,
-                            })
-                          }
-                          className="min-h-[44px] text-xs font-bold text-rose-700 hover:bg-rose-50 px-3 rounded-xl transition cursor-pointer inline-flex items-center gap-1"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Delete Coupon</span>
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -2177,7 +2672,7 @@ export default function AdminDashboard() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setIsBannerModalOpen(true)}
+                  onClick={() => handleOpenBannerModal(null)}
                   className="min-h-[44px] bg-[#6E1630] hover:bg-[#541024] text-white px-5 rounded-full text-xs sm:text-sm font-bold transition shadow-sm flex items-center gap-2 cursor-pointer"
                 >
                   <Plus className="w-4 h-4 text-[#E7D6B7]" />
@@ -2195,41 +2690,60 @@ export default function AdminDashboard() {
                   {banners.map((b) => (
                     <div
                       key={b.id}
-                      className="bg-white rounded-2xl border border-[#E7DFD1] p-4 shadow-2xs flex items-center gap-4"
+                      className="bg-white rounded-2xl border border-[#E7DFD1] p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center gap-4"
                     >
-                      <img
-                        src={b.image_url}
-                        alt={b.title}
-                        className="w-24 h-24 rounded-xl object-cover border border-[#E7DFD1] shrink-0"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <span className="text-[10px] font-bold bg-[#FAF7F2] text-[#6E1630] border border-[#E7DFD1] px-2.5 py-0.5 rounded-full uppercase">
-                          {b.tag}
-                        </span>
-                        <h4 className="font-serif font-bold text-base text-[#1C1815] truncate mt-1">
-                          {b.title}
-                        </h4>
-                        <p className="text-xs font-semibold text-[#8C6D46] truncate">
-                          {b.subtitle}
-                        </p>
-                        <p className="text-[11px] text-[#6B625A] truncate">
-                          Target: {b.category_target}
-                        </p>
+                      <div className="flex items-center gap-4 flex-1 min-w-0">
+                        <img
+                          src={
+                            getSafeImageUrl(b.image_url) || DEFAULT_JEWEL_IMAGE
+                          }
+                          alt={b.title}
+                          onError={(e) => {
+                            if (e.currentTarget.src !== DEFAULT_JEWEL_IMAGE) {
+                              e.currentTarget.src = DEFAULT_JEWEL_IMAGE;
+                            }
+                          }}
+                          className="w-24 h-24 rounded-xl object-cover border border-[#E7DFD1] shrink-0 bg-[#F3EDE2]"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <span className="text-[10px] font-bold bg-[#FAF7F2] text-[#6E1630] border border-[#E7DFD1] px-2.5 py-0.5 rounded-full uppercase">
+                            {b.tag || "Banner"}
+                          </span>
+                          <h4 className="font-serif font-bold text-base text-[#1C1815] truncate mt-1">
+                            {b.title}
+                          </h4>
+                          <p className="text-xs font-semibold text-[#8C6D46] truncate">
+                            {b.subtitle}
+                          </p>
+                          <p className="text-[11px] text-[#6B625A] truncate">
+                            Target: {b.category_target}
+                          </p>
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setConfirmDelete({
-                            kind: "banner",
-                            id: b.id,
-                            label: `banner "${b.title}"`,
-                          })
-                        }
-                        className="min-h-[44px] px-3 text-xs font-bold text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 rounded-xl transition cursor-pointer shrink-0 inline-flex items-center gap-1"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Delete</span>
-                      </button>
+                      <div className="flex sm:flex-col items-center gap-2 shrink-0 border-t sm:border-t-0 pt-3 sm:pt-0 border-[#EFE8DC]">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenBannerModal(b)}
+                          className="flex-1 sm:w-full min-h-[44px] px-3.5 text-xs font-bold text-[#1C1815] bg-[#FAF7F2] hover:bg-[#F3EDE2] border border-[#E7DFD1] rounded-xl transition cursor-pointer inline-flex items-center justify-center gap-1"
+                        >
+                          <Edit3 className="w-3.5 h-3.5 text-[#8C6D46]" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfirmDelete({
+                              kind: "banner",
+                              id: b.id,
+                              label: `banner "${b.title}"`,
+                            })
+                          }
+                          className="flex-1 sm:w-full min-h-[44px] px-3.5 text-xs font-bold text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 rounded-xl transition cursor-pointer inline-flex items-center justify-center gap-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -2416,13 +2930,16 @@ export default function AdminDashboard() {
                         className="py-2.5 flex items-center justify-between gap-3"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          {item.image_url && (
-                            <img
-                              src={item.image_url}
-                              alt={item.title}
-                              className="w-11 h-11 rounded-xl object-cover border border-[#E7DFD1] shrink-0"
-                            />
-                          )}
+                          <img
+                            src={resolveOrderItemImage(item, products)}
+                            alt={item.title}
+                            onError={(e) => {
+                              if (e.currentTarget.src !== DEFAULT_JEWEL_IMAGE) {
+                                e.currentTarget.src = DEFAULT_JEWEL_IMAGE;
+                              }
+                            }}
+                            className="w-12 h-12 rounded-xl object-cover border border-[#E7DFD1] shrink-0 bg-[#F3EDE2]"
+                          />
                           <div className="min-w-0">
                             <p className="font-bold text-[#1C1815] truncate">
                               {item.title}
@@ -2677,7 +3194,21 @@ export default function AdminDashboard() {
                       parseOrderItems(printOrder.items).map((item, idx) => (
                         <tr key={idx}>
                           <td className="px-4 py-3 font-semibold text-[#1C1815]">
-                            {item.title}
+                            <div className="flex items-center gap-2.5">
+                              <img
+                                src={resolveOrderItemImage(item, products)}
+                                alt={item.title}
+                                onError={(e) => {
+                                  if (
+                                    e.currentTarget.src !== DEFAULT_JEWEL_IMAGE
+                                  ) {
+                                    e.currentTarget.src = DEFAULT_JEWEL_IMAGE;
+                                  }
+                                }}
+                                className="w-10 h-10 rounded-lg object-cover border border-[#E7DFD1] shrink-0 bg-[#F3EDE2]"
+                              />
+                              <span>{item.title}</span>
+                            </div>
                           </td>
                           <td className="px-4 py-3 text-center">
                             {item.quantity}
@@ -2839,23 +3370,6 @@ export default function AdminDashboard() {
                       {isUploadingProductImage ? "Uploading..." : "Upload Photo"}
                     </span>
                   </button>
-
-                  {pImage && (
-                    <div className="relative w-12 h-12 rounded-xl overflow-hidden border border-[#E7DFD1]">
-                      <img
-                        src={pImage}
-                        alt="Preview"
-                        className="w-full h-full object-cover"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setPImage("")}
-                        className="absolute inset-0 bg-black/50 text-white text-[10px] flex items-center justify-center font-bold cursor-pointer"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  )}
                 </div>
 
                 <div className="mt-2.5">
@@ -2863,10 +3377,47 @@ export default function AdminDashboard() {
                     type="text"
                     placeholder="Or paste direct image URL (https://...)"
                     value={pImage}
-                    onChange={(e) => setPImage(e.target.value)}
+                    onChange={(e) => {
+                      setPImage(e.target.value);
+                      setPImageError(false);
+                    }}
                     className="w-full min-h-[44px] px-3 py-2 text-xs bg-white border border-[#E7DFD1] rounded-xl"
                   />
                 </div>
+
+                {pImage.trim() && (
+                  <div className="mt-3 p-2.5 bg-white rounded-xl border border-[#E7DFD1] flex items-center gap-3">
+                    <div className="w-16 h-16 rounded-xl overflow-hidden border border-[#E7DFD1] bg-[#F3EDE2] shrink-0">
+                      <img
+                        src={pImage.trim()}
+                        alt="Live product preview"
+                        onLoad={() => setPImageError(false)}
+                        onError={() => setPImageError(true)}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#8C6D46]">
+                        Live Image Preview
+                      </p>
+                      <p className="text-[11px] text-[#6B625A] truncate">
+                        {pImageError
+                          ? "Unable to load preview from this URL"
+                          : pImage.trim()}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPImage("");
+                        setPImageError(false);
+                      }}
+                      className="min-h-[36px] px-2.5 text-[11px] font-bold text-rose-700 hover:bg-rose-50 rounded-lg cursor-pointer shrink-0"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -2975,12 +3526,15 @@ export default function AdminDashboard() {
           >
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-serif text-xl font-bold text-[#1C1815]">
-                Create Discount Coupon
+                {editingCoupon ? "Edit Discount Coupon" : "Create Discount Coupon"}
               </h3>
               <button
                 type="button"
                 aria-label="Close coupon modal"
-                onClick={() => setIsCouponModalOpen(false)}
+                onClick={() => {
+                  setIsCouponModalOpen(false);
+                  setEditingCoupon(null);
+                }}
                 className="w-11 h-11 rounded-full hover:bg-[#FAF7F2] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -3070,7 +3624,10 @@ export default function AdminDashboard() {
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#EFE8DC]">
                 <button
                   type="button"
-                  onClick={() => setIsCouponModalOpen(false)}
+                  onClick={() => {
+                    setIsCouponModalOpen(false);
+                    setEditingCoupon(null);
+                  }}
                   className="min-h-[44px] px-4 py-2 font-bold text-[#6B625A] hover:bg-[#FAF7F2] rounded-full cursor-pointer"
                 >
                   Cancel
@@ -3080,7 +3637,13 @@ export default function AdminDashboard() {
                   disabled={isSavingCoupon}
                   className="min-h-[44px] px-6 py-2.5 font-bold bg-[#6E1630] hover:bg-[#541024] text-white rounded-full shadow disabled:opacity-50 cursor-pointer"
                 >
-                  {isSavingCoupon ? "Creating..." : "Create Coupon"}
+                  {isSavingCoupon
+                    ? editingCoupon
+                      ? "Saving..."
+                      : "Creating..."
+                    : editingCoupon
+                    ? "Save Changes"
+                    : "Create Coupon"}
                 </button>
               </div>
             </form>
@@ -3102,12 +3665,17 @@ export default function AdminDashboard() {
           >
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-serif text-xl font-bold text-[#1C1815]">
-                Add Hero Slider Banner
+                {editingBanner
+                  ? "Edit Hero Slider Banner"
+                  : "Add Hero Slider Banner"}
               </h3>
               <button
                 type="button"
                 aria-label="Close banner modal"
-                onClick={() => setIsBannerModalOpen(false)}
+                onClick={() => {
+                  setIsBannerModalOpen(false);
+                  setEditingBanner(null);
+                }}
                 className="w-11 h-11 rounded-full hover:bg-[#FAF7F2] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -3215,31 +3783,62 @@ export default function AdminDashboard() {
                         : "Select Image File"}
                     </span>
                   </button>
-                  {bImageUrl && (
-                    <div className="relative w-12 h-12 rounded-xl overflow-hidden border border-[#E7DFD1]">
-                      <img
-                        src={bImageUrl}
-                        alt="Preview"
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                  )}
                 </div>
                 <div className="mt-2.5">
                   <input
                     type="text"
                     placeholder="Or paste direct image URL (https://...)"
                     value={bImageUrl}
-                    onChange={(e) => setBImageUrl(e.target.value)}
+                    onChange={(e) => {
+                      setBImageUrl(e.target.value);
+                      setBImageError(false);
+                    }}
                     className="w-full min-h-[44px] px-3 py-2 text-xs bg-white border border-[#E7DFD1] rounded-xl text-[#1C1815]"
                   />
                 </div>
+
+                {bImageUrl.trim() && (
+                  <div className="mt-3 p-2.5 bg-white rounded-xl border border-[#E7DFD1] space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#8C6D46]">
+                        Live Banner Preview
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBImageUrl("");
+                          setBImageError(false);
+                        }}
+                        className="text-[11px] font-bold text-rose-700 hover:underline cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                    <div className="w-full aspect-[16/7] rounded-xl overflow-hidden border border-[#E7DFD1] bg-[#F3EDE2]">
+                      <img
+                        src={bImageUrl.trim()}
+                        alt="Live banner preview"
+                        onLoad={() => setBImageError(false)}
+                        onError={() => setBImageError(true)}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    {bImageError && (
+                      <p className="text-[11px] text-rose-700 font-medium">
+                        Unable to load preview from this image URL.
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#EFE8DC]">
                 <button
                   type="button"
-                  onClick={() => setIsBannerModalOpen(false)}
+                  onClick={() => {
+                    setIsBannerModalOpen(false);
+                    setEditingBanner(null);
+                  }}
                   className="min-h-[44px] px-4 py-2 font-bold text-[#6B625A] hover:bg-[#FAF7F2] rounded-full cursor-pointer"
                 >
                   Cancel
@@ -3249,7 +3848,11 @@ export default function AdminDashboard() {
                   disabled={isSavingBanner || isUploadingBannerImage}
                   className="min-h-[44px] px-6 py-2.5 font-bold bg-[#6E1630] hover:bg-[#541024] text-white rounded-full shadow disabled:opacity-50 cursor-pointer"
                 >
-                  {isSavingBanner ? "Saving..." : "Publish Banner"}
+                  {isSavingBanner
+                    ? "Saving..."
+                    : editingBanner
+                    ? "Save Banner"
+                    : "Publish Banner"}
                 </button>
               </div>
             </form>
