@@ -17,44 +17,51 @@ const playfair = Playfair_Display({
 });
 
 export const metadata: Metadata = {
-  title: "TROVELLA | Everyday Fine Jewellery",
+  metadataBase: new URL("https://trovella-store.vercel.app"),
+  title: {
+    default: "TROVELLA — Everyday Fine Jewellery",
+    template: "%s | TROVELLA",
+  },
   description:
-    "Shop premium 18K Gold Plated, 100% Waterproof & Anti-Tarnish fine jewellery crafted for everyday elegance.",
+    "Discover crafted everyday fine jewellery in 18K PVD gold and 316L surgical steel. Insured pan-India shipping, Cash on Delivery, and secure online payments.",
   keywords: [
-    "jewellery",
-    "anti-tarnish jewellery",
-    "waterproof gold jewellery",
-    "18k gold plated",
-    "trovella jewellery",
+    "TROVELLA",
     "everyday fine jewellery",
+    "18K PVD gold jewellery",
+    "anti-tarnish jewellery India",
+    "waterproof fine jewellery",
+    "316L surgical steel jewellery",
+    "minimal gold necklaces rings bracelets",
   ],
   authors: [{ name: "TROVELLA" }],
   openGraph: {
-    title: "TROVELLA | Everyday Fine Jewellery",
+    title: "TROVELLA — Everyday Fine Jewellery",
     description:
-      "Anti-Tarnish • 100% Waterproof • 18K Gold Plated. Flagship Fine Jewellery Collection.",
-    url: "https://trovella.in",
+      "Crafted everyday fine jewellery • Pan-India shipping, Cash on Delivery & secure online payments.",
+    url: "https://trovella-store.vercel.app",
     siteName: "TROVELLA",
-    images: [
-      {
-        url: "https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?q=80&w=1200&auto=format&fit=crop",
-        width: 1200,
-        height: 630,
-        alt: "TROVELLA Luxury Fine Jewellery Preview",
-      },
-    ],
     locale: "en_IN",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "TROVELLA | Everyday Fine Jewellery",
+    title: "TROVELLA — Everyday Fine Jewellery",
     description:
-      "Shop premium 18K Gold Plated, Anti-Tarnish & Waterproof fine jewellery.",
-    images: [
-      "https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?q=80&w=1200&auto=format&fit=crop",
-    ],
+      "Crafted everyday fine jewellery • Pan-India shipping, Cash on Delivery & secure online payments.",
   },
+};
+
+const jewelryStoreJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "JewelryStore",
+  name: "TROVELLA",
+  url: "https://trovella-store.vercel.app",
+  description:
+    "Crafted everyday fine jewellery in 18K PVD gold and 316L surgical steel with pan-India delivery, Cash on Delivery, and secure online payments.",
+  email: "care.trovella@gmail.com",
+  telephone: "+91-8707238011",
+  areaServed: "India",
+  priceRange: "₹₹",
 };
 
 export default function RootLayout({
@@ -65,6 +72,12 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${plusJakarta.variable} ${playfair.variable}`}>
       <body className="font-sans antialiased bg-[#FAF7F2] text-[#1C1815] selection:bg-[#6E1630] selection:text-[#FAF7F2]">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify(jewelryStoreJsonLd).replace(/</g, "\\u003c"),
+          }}
+        />
         {children}
         {/* Razorpay Checkout SDK Script */}
         <Script

@@ -212,7 +212,7 @@ export default function Footer({ onSelectCategory }: FooterProps) {
               <ul className="space-y-2.5 text-xs text-[#B5ABA0]">
                 <li>
                   <a
-                    href="https://wa.me/918707238011"
+                    href="https://wa.me/918707238011?text=Hi%20TROVELLA%2C%20I%20need%20help%20with%20my%20order"
                     target="_blank"
                     rel="noreferrer"
                     className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-2.5 hover:text-[#C69C53] transition"
@@ -221,13 +221,18 @@ export default function Footer({ onSelectCategory }: FooterProps) {
                     <span>+91 87072 38011 (WhatsApp)</span>
                   </a>
                 </li>
-                <li className="flex items-center gap-2.5 min-h-[32px]">
-                  <Mail className="w-4 h-4 text-[#C69C53] shrink-0" />
-                  <span>support@trovella.in</span>
+                <li>
+                  <a
+                    href="mailto:care.trovella@gmail.com"
+                    className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-2.5 hover:text-[#C69C53] transition"
+                  >
+                    <Mail className="w-4 h-4 text-[#C69C53] shrink-0" />
+                    <span>care.trovella@gmail.com</span>
+                  </a>
                 </li>
-                <li className="flex items-start gap-2.5 min-h-[32px]">
-                  <MapPin className="w-4 h-4 text-[#C69C53] shrink-0 mt-0.5" />
-                  <span>TROVELLA Fine Studio, India</span>
+                <li className="flex items-center gap-2.5 min-h-[32px]">
+                  <MapPin className="w-4 h-4 text-[#C69C53] shrink-0" />
+                  <span>India</span>
                 </li>
               </ul>
             </div>

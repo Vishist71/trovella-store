@@ -3303,7 +3303,7 @@ export default function Home() {
               <ArrowRight className="w-4 h-4" />
             </button>
             <a
-              href="https://wa.me/918707238011"
+              href="https://wa.me/918707238011?text=Hi%20TROVELLA%2C%20I%20need%20help%20with%20my%20order"
               target="_blank"
               rel="noreferrer"
               className="min-h-[48px] px-6 rounded-full bg-white hover:bg-[#1C1815] text-[#1C1815] hover:text-white border border-[#D8CCB9] text-xs font-bold uppercase tracking-[0.16em] transition flex items-center justify-center gap-2"
@@ -5802,7 +5802,7 @@ export default function Home() {
         !isProfileModalOpen &&
         !isSizeGuideOpen && (
           <a
-            href="https://wa.me/918707238011?text=Hi%20TROVELLA%20Concierge%2C%20I%20would%20love%20help%20choosing%20a%20piece."
+            href="https://wa.me/918707238011?text=Hi%20TROVELLA%2C%20I%20need%20help%20with%20my%20order"
             target="_blank"
             rel="noreferrer"
             aria-label="Chat with TROVELLA WhatsApp Concierge"
