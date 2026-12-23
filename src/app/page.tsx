@@ -2487,7 +2487,7 @@ export default function Home() {
                 Lifetime Anti-Tarnish
               </h3>
               <p className="text-[11px] text-[#6B625A] mt-0.5">
-                18K gold over 316L steel
+                18K gold-plated 316L steel fashion jewellery
               </p>
             </div>
           </div>
@@ -3129,7 +3129,7 @@ export default function Home() {
           </h2>
           <p className="text-xs sm:text-sm text-[#6B625A]">
             Engineered to outlast ordinary fashion jewellery while preserving the
-            warmth of 18K fine gold.
+            warm glow of 18K PVD gold-plated stainless steel.
           </p>
         </div>
 
@@ -3287,10 +3287,11 @@ export default function Home() {
               Heirloom Shine Without the Everyday Worry
             </h2>
             <p className="text-xs sm:text-sm text-[#5A5149] leading-relaxed">
-              Every TROVELLA creation is forged in skin-friendly 316L surgical
-              steel and finished with multi-layer 18K PVD gold plating — built to
-              resist water, sweat, and tarnish from morning coffee to evening
-              celebrations. Each order arrives in our velvet-lined keepsake box.
+              Every TROVELLA creation is crafted in skin-friendly 316L stainless
+              steel with multi-layer 18K PVD gold plating — everyday
+              anti-tarnish, waterproof fashion jewellery (demi-fine accessories,
+              not solid gold bullion or precious gems) delivered in our
+              velvet-lined keepsake box.
             </p>
           </div>
           <div className="flex flex-col sm:flex-row gap-3 w-full lg:w-auto shrink-0">
@@ -3456,7 +3457,7 @@ export default function Home() {
                 </div>
                 <p className="text-xs sm:text-sm text-[#5A5149] leading-relaxed">
                   {selectedProduct.description ||
-                    "Crafted in 316L hypoallergenic surgical stainless steel with thick 18K gold plating. Anti-tarnish waterproof jewellery."}
+                    "Anti-tarnish 18K gold-plated & 316L surgical stainless steel fashion jewellery — waterproof, hypoallergenic everyday demi-fine accessory."}
                 </p>
               </div>
 

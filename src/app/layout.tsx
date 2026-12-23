@@ -23,21 +23,21 @@ export const metadata: Metadata = {
     template: "%s | TROVELLA",
   },
   description:
-    "Discover crafted everyday fine jewellery in 18K PVD gold and 316L surgical steel. Insured pan-India shipping, Cash on Delivery, and secure online payments.",
+    "Anti-tarnish 18K gold-plated and 316L stainless steel fashion jewellery — waterproof, hypoallergenic everyday demi-fine accessories (non-bullion fashion jewellery) with pan-India delivery, COD, and secure online payments.",
   keywords: [
     "TROVELLA",
-    "everyday fine jewellery",
-    "18K PVD gold jewellery",
-    "anti-tarnish jewellery India",
-    "waterproof fine jewellery",
+    "anti-tarnish fashion jewellery",
+    "18K gold-plated stainless steel jewellery",
+    "waterproof fashion accessories India",
     "316L surgical steel jewellery",
-    "minimal gold necklaces rings bracelets",
+    "demi-fine everyday jewellery",
+    "minimal gold-plated necklaces rings bracelets",
   ],
   authors: [{ name: "TROVELLA" }],
   openGraph: {
     title: "TROVELLA — Everyday Fine Jewellery",
     description:
-      "Crafted everyday fine jewellery • Pan-India shipping, Cash on Delivery & secure online payments.",
+      "Anti-Tarnish 18K Gold-Plated & 316L Stainless Steel Fashion Jewellery • Waterproof Everyday Accessories • Pan-India Delivery & COD.",
     url: "https://trovella-store.vercel.app",
     siteName: "TROVELLA",
     locale: "en_IN",
@@ -47,7 +47,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "TROVELLA — Everyday Fine Jewellery",
     description:
-      "Crafted everyday fine jewellery • Pan-India shipping, Cash on Delivery & secure online payments.",
+      "Anti-Tarnish 18K Gold-Plated & Stainless Steel Fashion Jewellery • Pan-India Delivery, COD & Secure Payments.",
   },
 };
 
@@ -57,7 +57,7 @@ const jewelryStoreJsonLd = {
   name: "TROVELLA",
   url: "https://trovella-store.vercel.app",
   description:
-    "Crafted everyday fine jewellery in 18K PVD gold and 316L surgical steel with pan-India delivery, Cash on Delivery, and secure online payments.",
+    "Anti-tarnish 18K gold-plated and 316L surgical stainless steel fashion jewellery and everyday demi-fine accessories with pan-India delivery, Cash on Delivery, and secure online payments.",
   email: "care.trovella@gmail.com",
   telephone: "+91-8707238011",
   areaServed: "India",

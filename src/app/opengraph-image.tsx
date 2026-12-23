@@ -46,9 +46,9 @@ export default function OpenGraphImage() {
               textTransform: "uppercase",
             }}
           >
-            <span>18K PVD GOLD</span>
+            <span>18K GOLD-PLATED</span>
             <span style={{ color: "#5A1228" }}>•</span>
-            <span>316L SURGICAL STEEL</span>
+            <span>316L STAINLESS STEEL</span>
           </div>
 
           <div
@@ -94,7 +94,7 @@ export default function OpenGraphImage() {
                 textTransform: "uppercase",
               }}
             >
-              EVERYDAY FINE JEWELLERY
+              ANTI-TARNISH FASHION JEWELLERY
             </div>
           </div>
 
@@ -112,7 +112,7 @@ export default function OpenGraphImage() {
               letterSpacing: 2,
             }}
           >
-            <span>Handcrafted Pieces</span>
+            <span>Waterproof Everyday Accessories</span>
             <span style={{ color: "#C5A059" }}>•</span>
             <span>Pan-India Delivery</span>
           </div>
